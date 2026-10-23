@@ -21,6 +21,27 @@ use std::{
 };
 use tauri::{utils::config::Color, AppHandle, Emitter, Manager, State, WindowEvent};
 
+mod project_audio;
+
+#[tauri::command]
+fn update_project_audio_tracks(
+    project_dir: String,
+    patch: project_audio::AudioPatch,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    project_audio::save_patch(&root, Path::new(&project_dir), &patch)
+}
+
+#[tauri::command]
+async fn prepare_project_audio(project_dir: String) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        project_audio::prepare(&root, Path::new(&project_dir))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::{
     ffi::{CStr, CString},
@@ -6449,12 +6470,8 @@ fn create_project_workspace(
     let (template_dir, template_file_path, assets_dir) = cached_template_paths(&template_id)?;
     let template_xml =
         fs::read_to_string(&template_file_path).map_err(|error| error.to_string())?;
-    let template_xml = normalize_template_file_resource_paths(
-        &template_file_path,
-        &template_dir,
-        &assets_dir,
-        template_xml,
-    )?;
+    // Resolve paths in the project copy, without rewriting the cached source template.
+    let template_xml = normalize_template_resource_paths(&template_xml, &template_dir, &assets_dir);
     let project_file_xml = generate_project_file_xml(&template_xml, &workspace_id, timestamp)?;
     fs::write(project_dir.join("template.xml"), &template_xml)
         .map_err(|error| error.to_string())?;
@@ -6631,6 +6648,7 @@ fn save_project_asset(
     asset_id: String,
     source_path: String,
 ) -> Result<ProjectAssetImport, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     if asset_id.trim().is_empty() {
         return Err("assetId 不能为空".to_string());
     }
@@ -6692,6 +6710,7 @@ fn adapt_project_asset_speed(
     asset_id: String,
     video_duration_ms: u64,
 ) -> Result<AdaptedProjectAssetSpeed, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     if asset_id.trim().is_empty() {
         return Err("assetId 不能为空".to_string());
     }
@@ -6757,6 +6776,7 @@ fn update_project_asset_properties(
     asset_id: String,
     properties: ProjectAssetProperties,
 ) -> Result<String, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     let asset_id = asset_id.trim();
     if asset_id.is_empty() {
         return Err("assetId 不能为空".to_string());
@@ -6795,6 +6815,7 @@ fn apply_project_asset_generated_video(
     preview_video_path: String,
     mut properties: ProjectAssetProperties,
 ) -> Result<ProjectGeneratedAsset, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     let asset_id = asset_id.trim();
     if asset_id.is_empty() {
         return Err("assetId 不能为空".to_string());
@@ -6932,6 +6953,7 @@ fn reset_project_asset_generated_video(
     project_dir: String,
     asset_id: String,
 ) -> Result<String, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     let asset_id = asset_id.trim();
     if asset_id.is_empty() {
         return Err("assetId 不能为空".to_string());
@@ -6995,6 +7017,7 @@ fn reset_project_asset_generated_video(
 
 #[tauri::command]
 fn apply_project_subtitle(project_dir: String, text: String) -> Result<String, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     let text = text.trim();
     if text.is_empty() {
         return Err("请输入内容".to_string());
@@ -7123,6 +7146,11 @@ async fn compose_project_video(
 
     app_log_info("[composer] spawning blocking compose task");
     tauri::async_runtime::spawn_blocking(move || {
+        let project_template = project_audio::project_template(&project_root, &project_dir)?;
+        if fs::canonicalize(&template_path).map_err(|error| error.to_string())? != project_template {
+            return Err("只能合成当前工程的 template.xml".to_string());
+        }
+        project_audio::prepare(&project_root, &project_dir)?;
         let composer = composer.lock().map_err(|error| error.to_string())?;
         let _wake_guard = match ExportWakeGuard::acquire() {
             Ok(guard) => {
@@ -7212,6 +7240,11 @@ async fn preview_project_video(
     emit_composer_progress(&app, &preview_id, 0, "正在准备预览...");
 
     tauri::async_runtime::spawn_blocking(move || {
+        let project_template = project_audio::project_template(&project_root, &project_dir)?;
+        if fs::canonicalize(&template_path).map_err(|error| error.to_string())? != project_template {
+            return Err("只能预览当前工程的 template.xml".to_string());
+        }
+        project_audio::prepare(&project_root, &project_dir)?;
         let composer = composer.lock().map_err(|error| error.to_string())?;
         let _wake_guard = ExportWakeGuard::acquire().ok();
         composer.compose_video(
@@ -8593,6 +8626,8 @@ pub fn run() {
             adapt_project_asset_speed,
             update_project_asset_offset,
             update_project_asset_properties,
+            update_project_audio_tracks,
+            prepare_project_audio,
             apply_project_asset_generated_video,
             preserve_project_asset_preview_video,
             reset_project_asset_generated_video,

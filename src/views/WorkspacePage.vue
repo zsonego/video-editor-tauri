@@ -48,6 +48,17 @@ import { systemMessage } from '../utils/message';
 import { canUseTemplateFactory } from '../utils/permissions';
 import { getStoredUploadBucket } from '../utils/uploadBuckets';
 import { uploadLocalMp4ToBos } from '../utils/baiduBosUpload';
+import {
+  getNarrationClipStyle,
+  parseNarrationScenePlanResponse,
+} from '../utils/narrationScenePlan';
+import {
+  createProjectAudioWriter,
+  getNarrationExpectedTimeMs,
+  normalizeAudioVolume,
+  parseProjectAudioTracks,
+  restoreNarrationAudio,
+} from '../utils/projectAudio';
 import dingAudio from '../assets/ding.mp3';
 import hotImage from '../assets/hot.png';
 import logoImage from '../assets/logo.png';
@@ -153,6 +164,21 @@ function parseTemplateCanvas(xmlContent) {
   };
 }
 
+function parseTemplateVideoDurationMs(xmlContent) {
+  const content = String(xmlContent || '').trim();
+  if (!content) return 0;
+  const xml = new DOMParser().parseFromString(content, 'text/xml');
+  if (xml.querySelector('parsererror')) return 0;
+  const duration = Number(
+    xml.querySelector('template > video > duration')?.textContent ||
+      xml.querySelector('video > duration')?.textContent,
+  );
+  return Number.isFinite(duration) && duration > 0 ? duration : 0;
+}
+
+const activeTemplateDurationMs = computed(() =>
+  parseTemplateVideoDurationMs(activeTemplateLocalInfo.value?.xmlContent),
+);
 const activeTemplateCanvas = computed(() =>
   parseTemplateCanvas(activeTemplateLocalInfo.value?.xmlContent),
 );
@@ -193,6 +219,26 @@ let pendingNarrationScenePlanTaskId = '';
 let pendingNarrationScenePlanProjectId = '';
 let narrationScenePlanPollTimer = null;
 let narrationScenePlanPollGeneration = 0;
+let narrationScenePlanTaskId = '';
+const narrationScenePlan = ref(null);
+const narrationScenePlanLoading = ref(false);
+const narrationScenePlanError = ref('');
+const narrationAudioSelections = reactive({});
+const projectAudioTracks = computed(() =>
+  parseProjectAudioTracks(activeTemplateLocalInfo.value?.xmlContent),
+);
+const projectAudioPreparing = ref(false);
+const projectAudioWriter = createProjectAudioWriter({
+  save: (projectDir, patch) => invoke('update_project_audio_tracks', { projectDir, patch }),
+  onSaved: (projectDir, xml) => {
+    if (projectDir === activeProjectDir.value) applyActiveProjectTemplateXml(xml);
+  },
+  onError: (error) => systemMessage.error(`音频设置保存失败：${error?.message || String(error)}`),
+});
+const narrationAudioPreviewKey = ref('');
+let narrationAudioPreviewPlayer = null;
+let narrationAudioPreviewClipId = '';
+let narrationAudioPreviewGeneration = 0;
 const activeProjectExported = ref(false);
 const activeProjectHasPaid = ref(false);
 const projectCopying = ref(false);
@@ -209,36 +255,11 @@ const defaultSubtitleText = '';
 const subtitleText = ref(defaultSubtitleText);
 const subtitleApplying = ref(false);
 const timelinePulse = ref(false);
-const DEMO_AUDIO_OPTIONS = Object.freeze([
-  '视频原声.mp3',
-  '轻快背景音乐.mp3',
-  '舒缓背景音乐.mp3',
-  '环境音.mp3',
-  '转场音效.mp3',
-  '提示音.mp3',
-  '片尾音乐.mp3',
-]);
-const DEMO_AUDIO_TEXTS = Object.freeze({
-  '视频原声.mp3': '今天为大家介绍这段视频的主要内容。',
-  '轻快背景音乐.mp3': '轻快背景音乐（纯音乐，无人声文本）。',
-  '舒缓背景音乐.mp3': '舒缓背景音乐（纯音乐，无人声文本）。',
-  '环境音.mp3': '环境氛围音（无人声文本）。',
-  '转场音效.mp3': '转场音效（无人声文本）。',
-  '提示音.mp3': '提示音效（无人声文本）。',
-  '片尾音乐.mp3': '片尾背景音乐（纯音乐，无人声文本）。',
-});
-const demoAudioSelections = reactive({
-  'background-music': '轻快背景音乐.mp3',
-  'background-music-ending': '舒缓背景音乐.mp3',
-  'narration-intro': '视频原声.mp3',
-  'narration-guide': '舒缓背景音乐.mp3',
-  'narration-detail': '环境音.mp3',
-  'narration-transition': '转场音效.mp3',
-  'narration-summary': '提示音.mp3',
-  'narration-ending': '片尾音乐.mp3',
-});
 const activeAudioDropdownClipId = ref('');
-const hoveredAudioTextName = ref('');
+const hoveredAudioOption = ref(null);
+const activeNarrationAudioOptions = computed(() =>
+  getNarrationAudioOptions(activeAudioDropdownClipId.value),
+);
 const audioDropdownMenuStyle = reactive({
   top: '0px',
   left: '0px',
@@ -247,14 +268,6 @@ const activeTrackVolumeId = ref('');
 const trackVolumes = reactive({
   'background-audio': 100,
   'narration-audio': 100,
-  'background-music': 100,
-  'background-music-ending': 100,
-  'narration-intro': 100,
-  'narration-guide': 100,
-  'narration-detail': 100,
-  'narration-transition': 100,
-  'narration-summary': 100,
-  'narration-ending': 100,
 });
 const trackVolumePopupStyle = reactive({
   top: '0px',
@@ -263,10 +276,10 @@ const trackVolumePopupStyle = reactive({
 const trackVolumeProgressRef = ref(null);
 const trackVolumeDragging = ref(false);
 function toggleAudioDropdown(clipId, event) {
-  if (activeProjectReadOnly.value) return;
+  if (projectAudioControlsLocked.value) return;
   const willOpen = activeAudioDropdownClipId.value !== clipId;
   activeAudioDropdownClipId.value = willOpen ? clipId : '';
-  hoveredAudioTextName.value = '';
+  hoveredAudioOption.value = null;
   activeTrackVolumeId.value = '';
 
   if (!willOpen) return;
@@ -293,19 +306,103 @@ function toggleAudioDropdown(clipId, event) {
   audioDropdownMenuStyle.top = `${top}px`;
 }
 
-function selectDemoAudio(clipId, audioName) {
-  if (activeProjectReadOnly.value) return;
-  demoAudioSelections[clipId] = audioName;
+function getNarrationAudioOptions(clipId) {
+  return (
+    narrationTimelineClips.value.find((clip) => clip.id === clipId)
+      ?.options || []
+  );
+}
+
+function getSelectedNarrationAudio(clipId) {
+  const options = getNarrationAudioOptions(clipId);
+  return (
+    options.find((option) => option.id === narrationAudioSelections[clipId]) ||
+    options[0] ||
+    null
+  );
+}
+
+function selectNarrationAudio(clipId, option) {
+  if (projectAudioControlsLocked.value) return;
+  stopNarrationAudioPreview();
+  narrationAudioSelections[clipId] = option.id;
   activeAudioDropdownClipId.value = '';
-  hoveredAudioTextName.value = '';
+  hoveredAudioOption.value = null;
+  const clip = narrationTimelineClips.value.find((item) => item.id === clipId);
+  if (clip) queueProjectAudioPatch({ clipUpdates: [{
+    index: clip.xmlIndex,
+    startTimeMs: clip.startTimeMs,
+    endTimeMs: clip.endTimeMs,
+    filepath: option.audioUrl,
+    optionId: option.id,
+  }] });
+}
+
+function stopNarrationAudioPreview() {
+  narrationAudioPreviewGeneration += 1;
+  if (narrationAudioPreviewPlayer) {
+    narrationAudioPreviewPlayer.onended = null;
+    narrationAudioPreviewPlayer.onerror = null;
+    narrationAudioPreviewPlayer.pause();
+    narrationAudioPreviewPlayer.removeAttribute('src');
+    narrationAudioPreviewPlayer.load();
+    narrationAudioPreviewPlayer = null;
+  }
+  narrationAudioPreviewKey.value = '';
+  narrationAudioPreviewClipId = '';
+}
+
+function syncNarrationAudioPreviewVolume() {
+  if (!narrationAudioPreviewPlayer) return;
+  const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
+  const clipVolume = Number(trackVolumes[narrationAudioPreviewClipId] ?? 100);
+  narrationAudioPreviewPlayer.volume = Math.max(
+    0,
+    Math.min(1, (rowVolume * clipVolume) / 10000),
+  );
+}
+
+async function toggleNarrationAudioPreview(clipId, option) {
+  if (!option?.audioUrl) return;
+  const key = `${clipId}:${option.id}`;
+  if (narrationAudioPreviewKey.value === key) {
+    stopNarrationAudioPreview();
+    return;
+  }
+  stopNarrationAudioPreview();
+  const generation = narrationAudioPreviewGeneration;
+  const source = /^https?:\/\//i.test(option.audioUrl)
+    ? option.audioUrl
+    : resolveTemplateVideoSource(option.audioUrl);
+  const audio = new Audio(source);
+  narrationAudioPreviewPlayer = audio;
+  narrationAudioPreviewClipId = clipId;
+  narrationAudioPreviewKey.value = key;
+  syncNarrationAudioPreviewVolume();
+  const onError = () => {
+    if (generation !== narrationAudioPreviewGeneration) return;
+    stopNarrationAudioPreview();
+    systemMessage.error('旁白音频播放失败，请稍后重试');
+  };
+  audio.onerror = onError;
+  audio.onended = () => {
+    if (generation === narrationAudioPreviewGeneration) {
+      stopNarrationAudioPreview();
+    }
+  };
+  try {
+    await audio.play();
+  } catch {
+    onError();
+  }
 }
 
 function toggleTrackVolumePopup(trackId, event) {
-  if (activeProjectReadOnly.value) return;
+  if (projectAudioControlsLocked.value) return;
   const willOpen = activeTrackVolumeId.value !== trackId;
   activeTrackVolumeId.value = willOpen ? trackId : '';
   activeAudioDropdownClipId.value = '';
-  hoveredAudioTextName.value = '';
+  hoveredAudioOption.value = null;
 
   if (!willOpen) return;
 
@@ -330,13 +427,15 @@ function toggleTrackVolumePopup(trackId, event) {
 }
 
 function adjustTrackVolume(trackId, change) {
-  if (activeProjectReadOnly.value) return;
+  if (projectAudioControlsLocked.value) return;
   const currentVolume = Number(trackVolumes[trackId]) || 0;
   trackVolumes[trackId] = Math.min(100, Math.max(0, currentVolume + change));
+  syncNarrationAudioPreviewVolume();
+  persistAudioVolume(trackId);
 }
 
 function setTrackVolumeFromClientY(clientY) {
-  if (activeProjectReadOnly.value) return;
+  if (projectAudioControlsLocked.value) return;
   const targetId = activeTrackVolumeId.value;
   const progress = trackVolumeProgressRef.value;
   if (!targetId || !progress) return;
@@ -346,10 +445,12 @@ function setTrackVolumeFromClientY(clientY) {
     ? Math.max(0, Math.min(1, (rect.bottom - clientY) / rect.height))
     : 0;
   trackVolumes[targetId] = Math.round(ratio * 100);
+  syncNarrationAudioPreviewVolume();
+  persistAudioVolume(targetId);
 }
 
 function startTrackVolumeDrag(event) {
-  if (activeProjectReadOnly.value) return;
+  if (projectAudioControlsLocked.value) return;
   event.preventDefault();
   event.stopPropagation();
   event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -503,7 +604,7 @@ const importProcessingFileName = ref('');
 const importProcessingCurrent = ref(0);
 const importProcessingTotal = ref(0);
 const collapsedSegmentCollectionIds = ref(new Set());
-const hiddenMediaAssetUploadIds = new Set();
+const specialMediaAssetUploadIds = reactive(new Set());
 let exportInterval = null;
 let exportFinishedAudio = null;
 let exportFinishedAudioContext = null;
@@ -597,7 +698,9 @@ const audioTimelineRulerWidth = ref(600);
 const timelineDragging = ref(false);
 const timelinePlayheadDragging = ref(false);
 const audioTimelinePlayheadDragging = ref(false);
-const AUDIO_TIMELINE_DURATION = 3 * 60;
+const audioTimelineDuration = computed(
+  () => activeTemplateDurationMs.value / 1000,
+);
 const playerPaused = ref(true);
 const playerMuted = ref(false);
 const playerSpeed = ref(1);
@@ -947,70 +1050,36 @@ const timelineSelectionStyle = computed(() => {
     transform: 'translateY(-50%)',
   };
 });
-const demoAudioTrackClips = Object.freeze([
-  {
-    id: 'background-music',
-    name: '背景音乐一',
-    tone: 'music',
-    style: { flex: '2 1 0', marginLeft: '0' },
-  },
-  {
-    id: 'background-music-ending',
-    name: '背景音乐二',
-    tone: 'music',
-    style: { flex: '1 1 0', marginLeft: '6px' },
-  },
-]);
-const demoNarrationTrackClips = Object.freeze([
-  {
-    id: 'narration-intro',
-    name: '开场旁白',
+// XML recording clips define task timing; only fetched scene-plan clips appear here.
+const narrationTimelineClips = computed(
+  () => narrationScenePlan.value?.clips || [],
+);
+const narrationTrackClips = computed(() =>
+  narrationTimelineClips.value.map((clip) => ({
+    ...clip,
     tone: 'source',
-    style: { flex: '18 1 0', marginLeft: '0' },
-  },
-  {
-    id: 'narration-guide',
-    name: '引导旁白',
-    tone: 'source',
-    style: { flex: '17 1 0', marginLeft: '5px' },
-  },
-  {
-    id: 'narration-detail',
-    name: '内容旁白',
-    tone: 'source',
-    style: { flex: '15 1 0', marginLeft: '11px' },
-  },
-  {
-    id: 'narration-transition',
-    name: '转场旁白',
-    tone: 'source',
-    style: { flex: '14 1 0', marginLeft: '7px' },
-  },
-  {
-    id: 'narration-summary',
-    name: '总结旁白',
-    tone: 'source',
-    style: { flex: '12 1 0', marginLeft: '15px' },
-  },
-  {
-    id: 'narration-ending',
-    name: '片尾旁白',
-    tone: 'source',
-    style: { flex: '19 1 0', marginLeft: '9px' },
-  },
-]);
-const demoAudioTrackRows = computed(() => [
-  {
+    style: getNarrationClipStyle(clip, activeTemplateDurationMs.value),
+  })),
+);
+const audioTrackRows = computed(() => [
+  ...(projectAudioTracks.value.background ? [{
     id: 'background-audio',
     label: '背景音频',
     selectable: false,
-    clips: demoAudioTrackClips,
-  },
+    clips: [{
+      // The one background segment and the row share track@volumn.
+      id: 'background-audio',
+      name: getAudioFileName(projectAudioTracks.value.background.filepath) || '背景音频',
+      tone: 'music',
+      style: { flex: '1 1 0' },
+    }],
+  }] : []),
   {
     id: 'narration-audio',
     label: '旁白音频',
     selectable: true,
-    clips: demoNarrationTrackClips,
+    timed: true,
+    clips: narrationTrackClips.value,
   },
 ]);
 const timelinePlayheadPercent = computed(() => {
@@ -1091,24 +1160,26 @@ const timelineRulerMinorTicks = computed(() => {
   return buildTimelineTicks(totalDuration, minorStep, majorStep, false);
 });
 const audioTimelineRulerScale = computed(() => {
+  const totalDuration = audioTimelineDuration.value;
   const targetMajorCount = Math.max(
     2,
     Math.min(12, Math.floor(audioTimelineRulerWidth.value / 84)),
   );
   const majorStep = getNiceTickStep(
     0,
-    AUDIO_TIMELINE_DURATION,
+    totalDuration,
     targetMajorCount,
   );
 
   return {
-    totalDuration: AUDIO_TIMELINE_DURATION,
+    totalDuration,
     majorStep,
     minorStep: majorStep / 5,
   };
 });
 const audioTimelineRulerMajorTicks = computed(() => {
   const { totalDuration, majorStep } = audioTimelineRulerScale.value;
+  if (totalDuration <= 0) return [];
   const ticks = buildTimelineTicks(totalDuration, majorStep, majorStep, true);
   if (!ticks.some((tick) => Math.abs(tick.value - totalDuration) < 0.0001)) {
     ticks.push({ value: totalDuration, left: '100%' });
@@ -1117,11 +1188,18 @@ const audioTimelineRulerMajorTicks = computed(() => {
 });
 const audioTimelineRulerMinorTicks = computed(() => {
   const { totalDuration, majorStep, minorStep } = audioTimelineRulerScale.value;
+  if (totalDuration <= 0) return [];
   return buildTimelineTicks(totalDuration, minorStep, majorStep, false);
 });
-const audioTimelinePlayheadPercent = computed(
-  () => `${(audioTimelinePlayheadTime.value / AUDIO_TIMELINE_DURATION) * 100}%`,
-);
+const audioTimelinePlayheadPercent = computed(() => {
+  const duration = audioTimelineDuration.value;
+  if (duration <= 0) return '0%';
+  const currentTime = Math.max(
+    0,
+    Math.min(duration, audioTimelinePlayheadTime.value),
+  );
+  return `${(currentTime / duration) * 100}%`;
+});
 const selectedClipTitle = computed(() => `${selectedVideoName.value}`);
 const selectedVideoTransform = computed(
   () => normalizeVideoTransformValues(
@@ -1145,6 +1223,9 @@ const selectedVideoPropertiesLocked = computed(
     Boolean(selectedVideoGeneratePath.value),
 );
 const activeProjectReadOnly = computed(() => activeProjectHasPaid.value);
+const projectAudioControlsLocked = computed(() =>
+  activeProjectReadOnly.value || projectAudioPreparing.value || projectPreviewRunning.value || exportPreparing.value || exportRunning.value,
+);
 const defaultTemplateConfirmTitle = computed(() =>
   pendingDefaultTemplateAction.value === 'preview' ? '确认预览' : '确认导出',
 );
@@ -1172,11 +1253,12 @@ function statusMeta(status) {
 }
 
 async function goHome() {
+  if (!(await saveProjectAudioBeforeLeaving())) return;
   await flushPendingAssetPropertyUpdates();
   flushPendingProjectTemplateUpdate();
   pendingNarrationScenePlanTaskId = '';
   pendingNarrationScenePlanProjectId = '';
-  stopNarrationScenePlanPolling();
+  resetNarrationScenePlan();
   invalidateBeautyPreview();
   resetDraftBatchDelete();
   activeCategory.value = -1;
@@ -1279,6 +1361,7 @@ function getTemplateMaterialSummary(segments) {
 }
 
 function enterTemplatePreview(topic, templateId, localInfo) {
+  resetNarrationScenePlan();
   const title = topic.title || templateId;
   const segments = parseTemplateSegments(localInfo.xmlContent);
   const demoPath = parseTemplateDemoPath(localInfo.xmlContent);
@@ -1939,8 +2022,109 @@ function startPendingNarrationScenePlanPolling(projectId) {
   startNarrationScenePlanPolling(taskId);
 }
 
+function resetNarrationScenePlan() {
+  stopNarrationScenePlanPolling();
+  stopNarrationAudioPreview();
+  narrationScenePlanTaskId = '';
+  narrationScenePlan.value = null;
+  narrationScenePlanError.value = '';
+  activeAudioDropdownClipId.value = '';
+  hoveredAudioOption.value = null;
+  activeTrackVolumeId.value = '';
+  audioTimelinePlayheadTime.value = 0;
+  for (const clipId of Object.keys(narrationAudioSelections)) {
+    delete narrationAudioSelections[clipId];
+  }
+  for (const trackId of Object.keys(trackVolumes)) {
+    if (trackId.startsWith('narration-clip-')) delete trackVolumes[trackId];
+  }
+  hydrateProjectAudioVolumes();
+}
+
+function applyNarrationScenePlan(plan) {
+  const clips = restoreNarrationAudio(plan, projectAudioTracks.value.recording);
+  narrationScenePlan.value = { ...plan, clips };
+  for (const clip of clips) {
+    narrationAudioSelections[clip.id] = clip.selectedOptionId;
+    trackVolumes[clip.id] = clip.volume;
+  }
+  narrationScenePlanLoading.value = false;
+  narrationScenePlanError.value = '';
+  queueProjectAudioPatch({
+    recordingVolume: trackVolumes['narration-audio'],
+    clips: clips.map((clip) => ({
+      startTimeMs: clip.startTimeMs,
+      endTimeMs: clip.endTimeMs,
+      volume: clip.volume,
+      filepath: clip.filepath,
+      optionId: clip.selectedOptionId,
+    })),
+  });
+}
+
+function getAudioFileName(filepath) {
+  let path = String(filepath || '');
+  try { path = new URL(path).pathname; } catch { /* Local absolute path. */ }
+  const filename = path.replaceAll('\\', '/').split('/').pop() || '';
+  try { return decodeURIComponent(filename); } catch { return filename; }
+}
+
+function hydrateProjectAudioVolumes() {
+  const tracks = projectAudioTracks.value;
+  trackVolumes['background-audio'] = tracks.background?.volume ?? 100;
+  trackVolumes['narration-audio'] = tracks.recording?.volume ?? 100;
+  for (const clip of tracks.recording?.clips || []) {
+    trackVolumes[`narration-clip-${clip.xmlIndex}`] = clip.volume;
+  }
+}
+
+function queueProjectAudioPatch(patch) {
+  if (activeProjectReadOnly.value || !activeProjectDir.value) return;
+  projectAudioWriter.queue(activeProjectDir.value, patch);
+}
+
+function persistAudioVolume(trackId) {
+  const volume = normalizeAudioVolume(trackVolumes[trackId]);
+  if (trackId === 'background-audio') queueProjectAudioPatch({ backgroundVolume: volume });
+  else if (trackId === 'narration-audio') queueProjectAudioPatch({ recordingVolume: volume });
+  else {
+    const clip = narrationTimelineClips.value.find((item) => item.id === trackId);
+    if (clip) queueProjectAudioPatch({ clipUpdates: [{
+      index: clip.xmlIndex,
+      startTimeMs: clip.startTimeMs,
+      endTimeMs: clip.endTimeMs,
+      volume,
+    }] });
+  }
+}
+
+async function saveProjectAudioBeforeLeaving() {
+  try {
+    await projectAudioWriter.flush();
+    return true;
+  } catch (error) {
+    systemMessage.error(`音频设置保存失败，请重试：${error?.message || String(error)}`);
+    return false;
+  }
+}
+
+async function prepareCurrentProjectAudio() {
+  const projectDir = activeProjectDir.value;
+  if (!projectDir) throw new Error('当前工程目录不存在');
+  projectAudioPreparing.value = true;
+  try {
+    await projectAudioWriter.flush();
+    const xml = await invoke('prepare_project_audio', { projectDir });
+    if (projectDir !== activeProjectDir.value) throw new Error('当前工程已切换，请重新操作');
+    applyActiveProjectTemplateXml(xml);
+  } finally {
+    projectAudioPreparing.value = false;
+  }
+}
+
 function stopNarrationScenePlanPolling() {
   narrationScenePlanPollGeneration += 1;
+  narrationScenePlanLoading.value = false;
   if (narrationScenePlanPollTimer) {
     window.clearTimeout(narrationScenePlanPollTimer);
     narrationScenePlanPollTimer = null;
@@ -1948,23 +2132,43 @@ function stopNarrationScenePlanPolling() {
 }
 
 function startNarrationScenePlanPolling(taskId) {
-  stopNarrationScenePlanPolling();
   if (!hasBackendId(taskId)) return;
-
   const normalizedTaskId = String(taskId);
+  if (
+    narrationScenePlanTaskId === normalizedTaskId &&
+    (narrationScenePlanLoading.value || narrationScenePlan.value)
+  ) {
+    return;
+  }
+  resetNarrationScenePlan();
+  narrationScenePlanTaskId = normalizedTaskId;
+  narrationScenePlanLoading.value = true;
   const generation = narrationScenePlanPollGeneration;
+  const projectId = String(activeBackendProjectId.value);
+  const isCurrent = () =>
+    generation === narrationScenePlanPollGeneration &&
+    projectId === String(activeBackendProjectId.value);
 
   const poll = async () => {
+    if (!isCurrent()) return;
+    narrationScenePlanPollTimer = null;
     try {
       const response = await getNarrationScenePlanList(normalizedTaskId);
-      if (generation !== narrationScenePlanPollGeneration) return;
-      console.log('[narration-scene-plan] response:', response);
+      if (!isCurrent()) return;
+      const plan = parseNarrationScenePlanResponse(response);
+      if (plan !== null) {
+        stopNarrationScenePlanPolling();
+        applyNarrationScenePlan(plan);
+        return;
+      }
+      narrationScenePlanError.value = '';
     } catch (error) {
-      if (generation !== narrationScenePlanPollGeneration) return;
+      if (!isCurrent()) return;
+      narrationScenePlanError.value = error?.message || '旁白方案加载失败';
       console.error('[narration-scene-plan] request failed:', error);
     }
 
-    if (generation !== narrationScenePlanPollGeneration) return;
+    if (!isCurrent()) return;
     narrationScenePlanPollTimer = window.setTimeout(
       poll,
       NARRATION_SCENE_PLAN_POLL_INTERVAL_MS,
@@ -2057,6 +2261,10 @@ async function ensureNarrationTask(
       saveNarrationTaskDbId(projectId, existingTaskDbId);
       activeNarrationTaskProjectId = normalizedProjectId;
       activeNarrationTaskDbId = existingTaskDbId;
+      if (String(existingTaskDbId) !== narrationScenePlanTaskId) {
+        pendingNarrationScenePlanTaskId = String(existingTaskDbId);
+        pendingNarrationScenePlanProjectId = normalizedProjectId;
+      }
       return true;
     } catch (error) {
       console.error('[narration-task] local state save failed:', error);
@@ -2066,15 +2274,18 @@ async function ensureNarrationTask(
   }
 
   try {
+    const expectTime = getNarrationExpectedTimeMs(projectXml);
     console.log('[narration-task] creating', {
       renterId: '-1',
       userId,
       projectId,
+      expectTime,
     });
     const response = await createNarrationTask({
       renterId: '-1',
       userId: normalizeBackendId(userId),
       projectId: normalizeBackendId(projectId),
+      expectTime,
     });
     if (response?.code !== undefined && Number(response.code) !== 0) {
       throw new Error(response?.msg || '旁白任务创建失败');
@@ -2272,7 +2483,7 @@ async function createBackendProjectIfNeeded() {
 async function startEditing() {
   pendingNarrationScenePlanTaskId = '';
   pendingNarrationScenePlanProjectId = '';
-  stopNarrationScenePlanPolling();
+  resetNarrationScenePlan();
   cancelAllAssetVideoPreprocessTasks();
   editingFromDraftLibrary.value = false;
   const backendProjectCreated = await createBackendProjectIfNeeded();
@@ -2303,6 +2514,7 @@ async function startEditing() {
   loadMyProjects();
 
   clearProjectEditingState();
+  hydrateProjectAudioVolumes();
   await initializeDefaultTemplateAssets();
   try {
     await initializeProjectAssetOffsets();
@@ -2334,6 +2546,7 @@ async function startEditing() {
 }
 
 async function handleSidebarBack() {
+  if (!(await saveProjectAudioBeforeLeaving())) return;
   await flushPendingAssetPropertyUpdates();
   if (currentViewState.value === 'import') {
     cancelAllAssetVideoPreprocessTasks();
@@ -3111,7 +3324,7 @@ async function initializeDefaultTemplateAssets() {
   const segments = importSegments.value;
 
   for (const segment of segments) {
-    if (segment.hidden) {
+    if (segment.special) {
       continue;
     }
 
@@ -3133,7 +3346,7 @@ async function initializeDefaultTemplateAssets() {
 }
 
 function clearProjectEditingState() {
-  stopNarrationScenePlanPolling();
+  resetNarrationScenePlan();
   invalidateBeautyPreview();
   videoTransformerRef.value?.pause?.();
   if (offsetPersistTimer) {
@@ -3812,12 +4025,17 @@ function normalizeBosUploadCredential(response) {
   };
 }
 
-async function uploadHiddenMediaAsset(segment) {
-  if (activeProjectReadOnly.value) return;
+function isSpecialMediaAssetUploading(segment) {
+  const uploadKey = String(segment?.id || segment?.sourceId || '').trim();
+  return Boolean(segment?.special && uploadKey && specialMediaAssetUploadIds.has(uploadKey));
+}
+
+async function uploadSpecialMediaAsset(segment) {
+  if (activeProjectReadOnly.value || !segment?.special) return;
 
   const uploadKey = String(segment?.id || segment?.sourceId || '').trim();
-  if (!uploadKey || hiddenMediaAssetUploadIds.has(uploadKey)) return;
-  hiddenMediaAssetUploadIds.add(uploadKey);
+  if (!uploadKey || specialMediaAssetUploadIds.has(uploadKey)) return;
+  specialMediaAssetUploadIds.add(uploadKey);
 
   try {
     const filePath = await pickMp4VideoPath();
@@ -3852,22 +4070,22 @@ async function uploadHiddenMediaAsset(segment) {
       secretAccessKey: credential.secretAccessKey,
       sessionToken: credential.sessionToken,
     });
-    console.log('[hidden-media-asset] BOS upload completed:', {
+    console.log('[special-media-asset] BOS upload completed:', {
       segmentId: segment.sourceId,
       fileName,
       ...result,
     });
   } catch (error) {
-    console.error('[hidden-media-asset] BOS upload failed:', error);
+    console.error('[special-media-asset] BOS upload failed:', error);
     systemMessage.error(error?.message || '视频上传失败');
   } finally {
-    hiddenMediaAssetUploadIds.delete(uploadKey);
+    specialMediaAssetUploadIds.delete(uploadKey);
   }
 }
 
 function requestOneClickImport(segment) {
-  if (segment?.hidden) {
-    void uploadHiddenMediaAsset(segment);
+  if (segment?.special) {
+    void uploadSpecialMediaAsset(segment);
     return;
   }
   requestOneClickImportTarget({ kind: 'segment', value: segment });
@@ -4805,6 +5023,8 @@ async function startSidebarVideoPreview() {
 
   try {
     await processCurrentDirtyAssetVideoBeforeCompose();
+    projectPreviewStatus.value = '正在准备工程音频...';
+    await prepareCurrentProjectAudio();
 
     projectPreviewProgressUnlisten?.();
     projectPreviewProgressUnlisten = await listen(
@@ -5112,7 +5332,7 @@ function startEditorTimelinePlayheadDrag(event) {
     const ratio = rect.width
       ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
       : 0;
-    audioTimelinePlayheadTime.value = ratio * AUDIO_TIMELINE_DURATION;
+    audioTimelinePlayheadTime.value = ratio * audioTimelineDuration.value;
   };
 
   seekAudioTimeline(event.clientX);
@@ -5838,6 +6058,7 @@ async function activateDraftProjectWorkspace(
       workspace.templateBucket || getStoredUploadBucket('template-bucket'),
     localDemoPath: workspace.localDemoPath || '',
   };
+  hydrateProjectAudioVolumes();
   activeTemplateSegments.value = parseTemplateSegments(templateXml);
   activeTemplateDemoRequestId += 1;
   pendingModalPreviewSeekTime = null;
@@ -5865,6 +6086,12 @@ async function activateDraftProjectWorkspace(
   currentViewState.value = 'import';
   showFinishedControls.value = false;
 
+  startPendingNarrationScenePlanPolling(detail.projectId);
+  const narrationTaskId = readNarrationTaskDbId(detail.projectId);
+  if (hasBackendId(narrationTaskId) && templateHasRecordingClips(templateXml)) {
+    startNarrationScenePlanPolling(narrationTaskId);
+  }
+
   const videos = importSegments.value.flatMap((segment) =>
     segment.videos.map((video) => ({ video, styleName: segment.name })),
   );
@@ -5879,6 +6106,7 @@ async function activateDraftProjectWorkspace(
 
 async function openDraftProject(projectId) {
   if (!projectId || draftOpeningId.value) return;
+  if (!(await saveProjectAudioBeforeLeaving())) return;
 
   draftOpeningId.value = String(projectId);
   try {
@@ -6405,6 +6633,7 @@ async function selectExportFile() {
     }
 
     await processCurrentDirtyAssetVideoBeforeCompose();
+    await prepareCurrentProjectAudio();
     const projectSynced = await flushPendingProjectTemplateUpdate();
     if (!projectSynced) {
       throw new Error('工程信息同步失败，请稍后重试导出');
@@ -6548,6 +6777,8 @@ async function startExportProgress() {
     exportState.value = 'progress';
     resetExportProgress();
     exportStatus.value = '正在确认导出...';
+    // Preparation can fail (expired URL/network). Do it before recording/deducting export.
+    await prepareCurrentProjectAudio();
     console.log('[export] recording project export before compose');
     const exportAllowed = await ensureProjectExportRecorded(
       exportSelectedPath.value,
@@ -7441,8 +7672,8 @@ function parseProjectMaxOffsets(projectFileXml) {
 
 function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
   const directChildren = Array.from(mediaAsset.children);
-  const hidden =
-    String(mediaAsset.getAttribute('hidden') || '').trim().toLowerCase() ===
+  const special =
+    String(mediaAsset.getAttribute('special') || '').trim().toLowerCase() ===
     'true';
   const defaultAsset = directChildren.find(
     (child) => child.tagName.toLowerCase() === 'default-asset',
@@ -7489,9 +7720,9 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
   return {
     sourceId,
     name,
-    hidden,
+    special,
     shot: comment,
-    count: hidden ? 0 : defaultAssets.length,
+    count: special ? 0 : defaultAssets.length,
     durationRange: formatMaterialDurationRange(minDuration, maxDuration),
     defaultAssets: defaultAssetItems,
     parentGroupId: parentGroup?.id || '',
@@ -7580,8 +7811,8 @@ function parseAssetTags(source) {
 function parseMediaAssetText(match, index, parentGroup = null) {
   const attributes = match[1] || '';
   const body = match[2] || '';
-  const hidden =
-    getAttributeValue(attributes, 'hidden').toLowerCase() === 'true';
+  const special =
+    getAttributeValue(attributes, 'special').toLowerCase() === 'true';
   const defaultAssetBody = getElementText(body, 'default-asset');
   const defaultAssets = parseAssetTags(defaultAssetBody);
   const sourceId =
@@ -7595,9 +7826,9 @@ function parseMediaAssetText(match, index, parentGroup = null) {
   return {
     sourceId,
     name,
-    hidden,
+    special,
     shot: getElementText(body, 'comment'),
-    count: hidden ? 0 : defaultAssets.length,
+    count: special ? 0 : defaultAssets.length,
     durationRange: formatMaterialDurationRange(
       getElementText(body, 'minDuration'),
       getElementText(body, 'maxDuration'),
@@ -7969,7 +8200,7 @@ function formatFileSize(value) {
 // 点击页面空白处时关闭临时浮层。
 function handleWorkspaceClick() {
   activeAudioDropdownClipId.value = '';
-  hoveredAudioTextName.value = '';
+  hoveredAudioOption.value = null;
   hoveredSubtitleClip.value = null;
   activeTrackVolumeId.value = '';
 }
@@ -8006,9 +8237,10 @@ onMounted(() => {
 
 // 离开页面时释放全局监听、定时器和本地视频 URL。
 onBeforeUnmount(() => {
+  void projectAudioWriter.flush().catch((error) => console.error('[project-audio] final save failed:', error));
   pendingNarrationScenePlanTaskId = '';
   pendingNarrationScenePlanProjectId = '';
-  stopNarrationScenePlanPolling();
+  resetNarrationScenePlan();
   activeTemplateDemoRequestId += 1;
   templateOnlineUrlCache.clear();
   templateOnlineUrlRequests.clear();
@@ -8633,20 +8865,31 @@ onBeforeUnmount(() => {
                                 : 'bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110'
                             "
                             type="button"
-                            :disabled="activeProjectReadOnly"
+                            :disabled="
+                              activeProjectReadOnly || isSpecialMediaAssetUploading(style)
+                            "
+                            :aria-busy="isSpecialMediaAssetUploading(style)"
                             @click="requestOneClickImport(style)"
                           >
+                            <AppIcon
+                              v-if="isSpecialMediaAssetUploading(style)"
+                              name="progress_activity"
+                              :size="13"
+                              class="start-editing-spinner"
+                            />
                             {{
-                              style.hidden
-                                ? '一键导入'
-                                : collection.isGroup
-                                  ? '导入'
-                                  : '一键导入'
+                              isSpecialMediaAssetUploading(style)
+                                ? '上传中…'
+                                : style.special
+                                  ? '一键导入'
+                                  : collection.isGroup
+                                    ? '导入'
+                                    : '一键导入'
                             }}
                           </button>
                         </div>
                         <div
-                          v-if="!style.hidden && style.videos.length"
+                          v-if="!style.special && style.videos.length"
                           class="p-3 space-y-2 border-t border-outline-variant videoContent"
                         >
                           <div
@@ -9146,7 +9389,7 @@ onBeforeUnmount(() => {
                           }"
                           :style="{ left: tick.left }"
                         >
-                          {{ formatTimelineRulerTick(tick.value) }}
+                          {{ formatTimelineTick(tick.value) }}
                         </span>
                         <button
                           class="timeline-playhead editor-timeline-playhead"
@@ -9166,7 +9409,7 @@ onBeforeUnmount(() => {
                     </div>
 
                     <div
-                      v-for="trackRow in demoAudioTrackRows"
+                      v-for="trackRow in audioTrackRows"
                       :key="trackRow.id"
                       class="editor-track-row audio-control-track-row"
                     >
@@ -9174,7 +9417,25 @@ onBeforeUnmount(() => {
                         <AppIcon name="volume_up" :size="15" />
                         <span>{{ trackRow.label }}</span>
                       </div>
-                      <div class="editor-track-lane audio-track-lane">
+                      <div
+                        class="editor-track-lane audio-track-lane"
+                        :class="{ 'is-timed': trackRow.timed }"
+                        :data-plan-type="
+                          trackRow.timed ? narrationScenePlan?.type : undefined
+                        "
+                      >
+                        <span
+                          v-if="trackRow.timed && !trackRow.clips.length"
+                          class="audio-track-empty"
+                        >
+                          {{
+                            narrationScenePlanError
+                              ? '旁白暂未加载，正在重试…'
+                              : narrationScenePlanLoading
+                                ? '旁白生成中…'
+                                : '暂无旁白音频'
+                          }}
+                        </span>
                         <div
                           v-for="clip in trackRow.clips"
                           :key="clip.id"
@@ -9195,11 +9456,21 @@ onBeforeUnmount(() => {
                                 activeAudioDropdownClipId === clip.id
                               "
                               :aria-label="`${clip.name}音频选择`"
+                              :title="
+                                getSelectedNarrationAudio(clip.id)?.audioText ||
+                                clip.name
+                              "
+                              :disabled="
+                                projectAudioControlsLocked || !clip.options.length
+                              "
                               @click.stop="toggleAudioDropdown(clip.id, $event)"
                               @pointerdown.stop
                             >
                               <span class="audio-dropdown-selection">
-                                {{ demoAudioSelections[clip.id] }}
+                                {{
+                                  getSelectedNarrationAudio(clip.id)?.label ||
+                                  '暂无音频'
+                                }}
                               </span>
                               <span
                                 class="clip-volume-icon"
@@ -9224,7 +9495,7 @@ onBeforeUnmount(() => {
                             </button>
                             <span v-else class="audio-fixed-clip-name">
                               <span class="audio-fixed-clip-label">
-                                {{ demoAudioSelections[clip.id] }}
+                                {{ clip.name }}
                               </span>
                               <span
                                 class="clip-volume-icon"
@@ -9252,6 +9523,7 @@ onBeforeUnmount(() => {
                       <button
                         type="button"
                         class="track-volume-button"
+                        :disabled="projectAudioControlsLocked"
                         :class="{
                           'is-active': activeTrackVolumeId === trackRow.id,
                         }"
@@ -9330,64 +9602,84 @@ onBeforeUnmount(() => {
                           role="listbox"
                         >
                           <div
-                            v-for="audioName in DEMO_AUDIO_OPTIONS"
-                            :key="audioName"
+                            v-for="option in activeNarrationAudioOptions"
+                            :key="option.id"
                             class="audio-dropdown-option"
                             :class="{
                               'is-selected':
-                                demoAudioSelections[
+                                narrationAudioSelections[
                                   activeAudioDropdownClipId
-                                ] === audioName,
+                                ] === option.id,
                             }"
                             role="option"
                             :aria-selected="
-                              demoAudioSelections[activeAudioDropdownClipId] ===
-                              audioName
+                              narrationAudioSelections[
+                                activeAudioDropdownClipId
+                              ] === option.id
                             "
                             tabindex="0"
-                            @mouseenter="hoveredAudioTextName = audioName"
-                            @mouseleave="hoveredAudioTextName = ''"
-                            @focus="hoveredAudioTextName = audioName"
-                            @blur="hoveredAudioTextName = ''"
+                            @mouseenter="hoveredAudioOption = option"
+                            @mouseleave="hoveredAudioOption = null"
+                            @focus="hoveredAudioOption = option"
+                            @blur="hoveredAudioOption = null"
                             @click="
-                              selectDemoAudio(
+                              selectNarrationAudio(
                                 activeAudioDropdownClipId,
-                                audioName,
+                                option,
                               )
                             "
                             @keydown.enter.prevent="
-                              selectDemoAudio(
+                              selectNarrationAudio(
                                 activeAudioDropdownClipId,
-                                audioName,
+                                option,
                               )
                             "
                           >
                             <span class="audio-dropdown-option-name">{{
-                              audioName
+                              option.label
                             }}</span>
-                            <span
+                            <button
+                              type="button"
                               class="audio-option-play-icon"
-                              title="播放功能待接入"
-                              aria-hidden="true"
-                              @click.stop
+                              :disabled="!option.audioUrl"
+                              :aria-label="
+                                narrationAudioPreviewKey === `${activeAudioDropdownClipId}:${option.id}`
+                                  ? '停止试听' : '试听音频'
+                              "
+                              :title="
+                                narrationAudioPreviewKey === `${activeAudioDropdownClipId}:${option.id}`
+                                  ? '停止试听' : '试听音频'
+                              "
+                              @click.stop="
+                                toggleNarrationAudioPreview(
+                                  activeAudioDropdownClipId, option,
+                                )
+                              "
                               @pointerdown.stop
+                              @keydown.stop
                             >
-                              <AppIcon name="play_arrow" :size="13" />
-                            </span>
+                              <AppIcon
+                                :name="
+                                  narrationAudioPreviewKey === `${activeAudioDropdownClipId}:${option.id}`
+                                    ? 'pause' : 'play_arrow'
+                                "
+                                :size="13"
+                              />
+                            </button>
                           </div>
                         </div>
 
                         <div
-                          v-if="hoveredAudioTextName"
+                          v-if="hoveredAudioOption"
                           class="audio-option-text-popup"
                         >
                           <div class="audio-option-text-popup-heading">
                             <AppIcon name="description" :size="14" />
-                            <span>{{ hoveredAudioTextName }}</span>
+                            <span>{{ hoveredAudioOption.label }}</span>
                           </div>
                           <p>
                             {{
-                              DEMO_AUDIO_TEXTS[hoveredAudioTextName] ||
+                              hoveredAudioOption.audioText ||
                               '暂无对应文本。'
                             }}
                           </p>
@@ -10641,6 +10933,20 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.audio-track-lane.is-timed > .editor-track-clip {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  height: auto;
+  box-sizing: border-box;
+}
+
+.audio-track-empty {
+  padding: 0 8px;
+  color: rgba(203, 213, 225, 0.55);
+  font-size: 10px;
+}
+
 .audio-track-clip {
   border: 1px solid rgba(52, 211, 153, 0.54);
   background: rgba(16, 185, 129, 0.2);
@@ -10879,14 +11185,21 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: 4px;
+  border: 0;
+  padding: 0;
   color: rgba(148, 163, 184, 0.78);
   background: transparent;
-  cursor: default;
+  cursor: pointer;
 }
 
-.audio-option-play-icon:hover {
+.audio-option-play-icon:hover:not(:disabled) {
   color: #ffffff;
   background: rgba(96, 165, 250, 0.24);
+}
+
+.audio-option-play-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .audio-option-text-popup {

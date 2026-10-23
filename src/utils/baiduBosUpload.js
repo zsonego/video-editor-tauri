@@ -183,7 +183,7 @@ export async function uploadLocalMp4ToBos({
       try {
         await client.abortMultipartUpload(bucket, objectKey, uploadId);
       } catch (abortError) {
-        console.warn('[hidden-media-asset] BOS multipart abort failed:', abortError);
+        console.warn('[bos-upload] BOS multipart abort failed:', abortError);
       }
     }
     throw error;
