@@ -1,0 +1,545 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xmeml version="5">
+    <template id="k22wlq9w91r652kfe7p" name="如果时光可以暂停-采访版" version="1.0" timeunit="millisecond">
+        <video>
+            <duration>177480</duration>
+            <resolution>1920*1080</resolution>
+            <demo-path>/Users/loogear/Library/Application Support/aicut/template/122/assets/template.mp4</demo-path>
+        </video>
+        <tracks>
+            <track id="bg" z-index="0">
+                <filepath>/Users/loogear/Library/Application Support/aicut/template/122/assets/bottom.mp4</filepath>
+            </track>
+            <track id="clips" z-index="1" />
+            <track id="overlay" z-index="2">
+                <filepath>/Users/loogear/Library/Application Support/aicut/template/122/assets/top.mov</filepath>
+            </track>
+            <track id="audio-bg" z-index="3" volumn="100">
+                <filepath>/Users/loogear/Library/Application Support/aicut/template/122/assets/bg.mp3</filepath>
+            </track>
+            <track id="recording" z-index="4" volumn="100">
+                <clip starttime="79520" endtime="81400" volumn="100" id="ufyvvqv6355yhnv8cq6zs">
+                    <narration></narration>
+                    <prompt></prompt>
+                    <filepath></filepath>
+                </clip>
+                <clip starttime="145440" endtime="151600" volumn="100" id="ufyvvqv65ydghel8cq6zs">
+                    <narration></narration>
+                    <prompt></prompt>
+                    <filepath></filepath>
+                </clip>
+            </track>
+        </tracks>
+        <media-asset id="8dwng9ctuxg1qpxuewd" name="随机">
+            <type>video</type>
+            <constraints>
+                <minDuration>1000</minDuration>
+                <maxDuration>15000</maxDuration>
+            </constraints>
+            <default-asset>
+                <asset id="ufyvvqv6356x2el8cq6zs" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT001.mp4" />
+                <asset id="g7ryqmeogaa8hcom3fxn0" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT002.mp4" />
+                <asset id="o7o6pzxwvgx4x35jqfk6x" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT003.mp4" />
+                <asset id="5vzc0f705c371tm35gmf2" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT004.mp4" />
+                <asset id="oks176chkhzg6u8ni7hky" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT005.mp4" />
+                <asset id="netmqags5itsyr0ka38r0" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT006.mp4" />
+                <asset id="lbvyry7le3d2c1tsvyouh" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT007.mp4" />
+                <asset id="ta82mirnyohwmeuosfqi2" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT008.mp4" />
+                <asset id="u0ph60fyjhcrnpek4b5xo" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT009.mp4" />
+                <asset id="75r19m6mrp4msp8pddw17" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT010.mp4" />
+                <asset id="9g8h56dot8m858utvyq9x" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT011.mp4" />
+                <asset id="9mr4m69kxgc5bnxfzscj6" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT012.mp4" />
+                <asset id="yp1ttnxbh9p5fopxvjoqi" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT013.mp4" />
+                <asset id="4mhq9ujgdre31546y15rn" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT014.mp4" />
+                <asset id="y93gwldpii2i0jf9qqqxg" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT015.mp4" />
+                <asset id="fsk06q7d1jpq8kwghhnko" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT016.mp4" />
+                <asset id="nscjdqnep1jyaccezg502" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT017.mp4" />
+                <asset id="4oe08jp8vcfozfrtjlt88" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT018.mp4" />
+                <asset id="qiqexxghw2bm7098wekqv" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT019.mp4" />
+                <asset id="r1f2d0vvsviylc7lfpfxe" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT020.mp4" />
+                <asset id="92jq97460w5aej561hj74" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT021.mp4" />
+                <asset id="h1q007vii126fllp0209x" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT022.mp4" />
+                <asset id="i3mhlc08mwspxzjiyl93w" filepath="/Users/loogear/Library/Application Support/aicut/template/122/assets/RWJT023.mp4" />
+            </default-asset>
+        </media-asset>
+        <media-asset special="true" id="8dwng9ctuxg1qpxuewd" name="店内采访">
+            <segments duration="17080" prompt="当初得知自己即将迎来宝宝的那一刻，你最真实的心情是什么样的？在宝宝出生时第一眼见到他的瞬间，你心里最大的触动是什么？" offset="79520">
+                <subSegments asset-id="ufyvvqv6355yhnv8cq6zs" start="0" end="1880" voiceOnly="true"></subSegments>
+                <subSegments asset-id="ufyvvqv635643gl8cq6zs" start="1880" end="17080" voiceOnly="false"></subSegments>
+            </segments>
+            <segments duration="22720" prompt="有几句心里话想送给亲爱的宝贝，你最想对他说什么？你对宝宝未来有什么期许？" offset="128880">
+                <subSegments asset-id="o7o6pzxwvg4gb35jqfk6x" start="0" end="16560" voiceOnly="false"></subSegments>
+                <subSegments asset-id="ufyvvqv65ydghel8cq6zs" start="16560" end="22720" voiceOnly="true"></subSegments>
+            </segments>
+            <type>video</type>
+            <constraints>
+                <minDuration>1000</minDuration>
+                <maxDuration>15000</maxDuration>
+            </constraints>
+            <default-asset>
+                <asset id="ufyvvqv635643gl8cq6zs" filepath="" />
+                <asset id="o7o6pzxwvg4gb35jqfk6x" filepath="" />
+            </default-asset>
+        </media-asset>
+        <clips id="9aiv53e1k3sxi0ysxzgth" target-track="clips">
+            <clip id="aqf5q0m0y6h5elg0aexy3" name="店内采访1">
+                <starttime>81400</starttime>
+                <duration>15200</duration>
+                <area id="4htpxxm9ig84e9txnhoo8" asset-id="ufyvvqv635643gl8cq6zs">
+                    <source>
+                        <duration>15200</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>1</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="aqf5q0m0y6h5elg0aexy3" name="店内采访2">
+                <starttime>128880</starttime>
+                <duration>16560</duration>
+                <area id="4htpxxm9ig84e9txnhoo8" asset-id="o7o6pzxwvg4gb35jqfk6x">
+                    <source>
+                        <duration>16560</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>1</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+
+            <clip id="cyyxid1ajzz1ckw4em3ix" name="随机1">
+                <starttime>18560</starttime>
+                <duration>4120</duration>
+                <area id="v1rk9i2v2fw4el1izrdvd" asset-id="ufyvvqv6356x2el8cq6zs">
+                    <source>
+                        <duration>4120</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+                <subtitle id="u6d57hzdhudwigk9ljdqvva" absoluteStartTime="0" duration="2500">
+                    <minlen>2</minlen>
+                    <maxlen>20</maxlen>
+                    <default></default>
+                    <font family="Songti SC" size="60" color="#ffffff" />
+                    <position x="960" y="900" />
+                </subtitle>
+            </clip>
+            <clip id="7086lx8b9idl2bceb6rb3" name="随机2">
+                <starttime>22680</starttime>
+                <duration>4280</duration>
+                <area id="mf54oorcnegid2s8n2ms1" asset-id="g7ryqmeogaa8hcom3fxn0">
+                    <source>
+                        <duration>4280</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="aqf5q0m0y6h5elg0aexy3" name="随机3">
+                <starttime>26960</starttime>
+                <duration>3960</duration>
+                <area id="4htpxxm9ig84e9txnhoo8" asset-id="o7o6pzxwvgx4x35jqfk6x">
+                    <source>
+                        <duration>3960</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="n4eenf1zn82u7tlabzfka" name="随机4">
+                <starttime>30920</starttime>
+                <duration>3680</duration>
+                <area id="hidrbp4enw4t2beeqfdas" asset-id="5vzc0f705c371tm35gmf2">
+                    <source>
+                        <duration>3680</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="n5tq91nsqpzqgo2ndtvw0" name="随机5">
+                <starttime>40240</starttime>
+                <duration>4680</duration>
+                <area id="jasgamn2sjmrloz7se6a1" asset-id="oks176chkhzg6u8ni7hky">
+                    <source>
+                        <duration>4680</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="dieblqry3l38fbpwru2fx" name="随机6">
+                <starttime>44920</starttime>
+                <duration>4040</duration>
+                <area id="ld3emi8gwjz45zfdtahid" asset-id="netmqags5itsyr0ka38r0">
+                    <source>
+                        <duration>4040</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="75ilh260aqq0ziohl0q63" name="随机7">
+                <starttime>48960</starttime>
+                <duration>3800</duration>
+                <area id="5e504h0o99px6znnxe9ds" asset-id="lbvyry7le3d2c1tsvyouh">
+                    <source>
+                        <duration>3800</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.7</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="e4ua4til4ya3c77m1m2ue" name="随机8">
+                <starttime>52760</starttime>
+                <duration>3640</duration>
+                <area id="oxrgtq01cl9y76otkprgj" asset-id="ta82mirnyohwmeuosfqi2">
+                    <source>
+                        <duration>3640</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="aszs8amapuh6nql22y8m4" name="随机9">
+                <starttime>61640</starttime>
+                <duration>3640</duration>
+                <area id="1sm8wzjxlw43remsks4py" asset-id="u0ph60fyjhcrnpek4b5xo">
+                    <source>
+                        <duration>3640</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="g9jgubqr8hpswef3zf224" name="随机10">
+                <starttime>65280</starttime>
+                <duration>3200</duration>
+                <area id="1tzbqlrwl1d059w2wl0xp" asset-id="75r19m6mrp4msp8pddw17">
+                    <source>
+                        <duration>3200</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="yqd9omgtxocuwruamiwlj" name="随机11">
+                <starttime>68480</starttime>
+                <duration>3120</duration>
+                <area id="eh4rq4piwx2ie1ewnfr4h" asset-id="9g8h56dot8m858utvyq9x">
+                    <source>
+                        <duration>3120</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="ulyon5az9d4piqzr8mnkw" name="随机12">
+                <starttime>71600</starttime>
+                <duration>3520</duration>
+                <area id="y3cz0to0msnoog1ltnriu" asset-id="9mr4m69kxgc5bnxfzscj6">
+                    <source>
+                        <duration>3520</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="7mq8rnj7vbrsok5ndyh4o" name="随机13">
+                <starttime>75120</starttime>
+                <duration>3160</duration>
+                <area id="wszw3ub07m9t4tlc8en36" asset-id="yp1ttnxbh9p5fopxvjoqi">
+                    <source>
+                        <duration>3160</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="61biunbiepmjfcnjus9kw" name="随机14">
+                <starttime>78280</starttime>
+                <duration>3120</duration>
+                <area id="tueoajttg67t4xkxbwth9" asset-id="4mhq9ujgdre31546y15rn">
+                    <source>
+                        <duration>3120</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="6kgbhtulwtct9fun5nnzd" name="随机15">
+                <starttime>100480</starttime>
+                <duration>4040</duration>
+                <area id="zdf2dfcrvd6ieq3l9kiz5" asset-id="y93gwldpii2i0jf9qqqxg">
+                    <source>
+                        <duration>4040</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="jfn9lnluthrndi7998qmo" name="随机16">
+                <starttime>104520</starttime>
+                <duration>4000</duration>
+                <area id="pmsuynjsqi0kdkhp857gl" asset-id="fsk06q7d1jpq8kwghhnko">
+                    <source>
+                        <duration>4000</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="bmwbtntwtied9354vxsdq" name="随机17">
+                <starttime>113200</starttime>
+                <duration>3960</duration>
+                <area id="13idb3co74gjweb3ztmz8" asset-id="nscjdqnep1jyaccezg502">
+                    <source>
+                        <duration>3960</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="86pz4zy8za62oeb25wcqh" name="随机18">
+                <starttime>117160</starttime>
+                <duration>4000</duration>
+                <area id="9eb7nf84d7ur9xnq8rwq2" asset-id="4oe08jp8vcfozfrtjlt88">
+                    <source>
+                        <duration>4000</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="rssbb2klimm9t9m80wmbv" name="随机19">
+                <starttime>154960</starttime>
+                <duration>4680</duration>
+                <area id="458vusfqe5wfk6nncm8si" asset-id="qiqexxghw2bm7098wekqv">
+                    <source>
+                        <duration>4680</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="5n43e4ot3qqdzkdd9kle5" name="随机20">
+                <starttime>159640</starttime>
+                <duration>4800</duration>
+                <area id="i3u65iwvw6zw6xs94dtm4" asset-id="r1f2d0vvsviylc7lfpfxe">
+                    <source>
+                        <duration>4800</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="6jt0h1ftb0aw08mir5ag6" name="随机21">
+                <starttime>164440</starttime>
+                <duration>4640</duration>
+                <area id="m3xi5sivl7shad66eygwx" asset-id="92jq97460w5aej561hj74">
+                    <source>
+                        <duration>4640</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="2myeul2x59i1lhae6xgoq" name="随机22">
+                <starttime>169080</starttime>
+                <duration>4280</duration>
+                <area id="hcnfuf81jt61xqln48yws" asset-id="h1q007vii126fllp0209x">
+                    <source>
+                        <duration>4280</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+            <clip id="9oevmm1ny9k8onuhgm8eq" name="随机23">
+                <starttime>173360</starttime>
+                <duration>4480</duration>
+                <area id="bcczbicnwoht8jq4bft5f" asset-id="i3mhlc08mwspxzjiyl93w">
+                    <source>
+                        <duration>4480</duration>
+                    </source>
+                    <transform>
+                        <mirror>none</mirror>
+                        <speed>0.65</speed>
+                    </transform>
+                    <destination>
+                        <position x="0" y="0" />
+                        <width>1920</width>
+                        <height>1080</height>
+                    </destination>
+                </area>
+            </clip>
+        </clips>
+    </template>
+</xmeml>

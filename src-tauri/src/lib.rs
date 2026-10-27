@@ -33,7 +33,30 @@ fn update_project_audio_tracks(
 }
 
 #[tauri::command]
+fn update_project_interview_media(
+    project_dir: String,
+    patch: project_audio::InterviewMediaPatch,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)
+}
+
+#[tauri::command]
+async fn download_project_interview_video(
+    project_dir: String,
+    asset_id: String,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        project_audio::prepare_interview_video(&root, Path::new(&project_dir), &asset_id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn prepare_project_audio(project_dir: String) -> Result<String, String> {
+    // Keep the existing command name; preparation includes generated interview videos.
     let (_, root) = ensure_aicut_dirs()?;
     tauri::async_runtime::spawn_blocking(move || {
         project_audio::prepare(&root, Path::new(&project_dir))
@@ -6741,6 +6764,7 @@ fn update_project_asset_offset(
     offset_ms: u64,
     area_offsets: Option<Vec<ProjectAreaOffsetUpdate>>,
 ) -> Result<(), String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     if asset_id.trim().is_empty() {
         return Err("assetId 不能为空".to_string());
     }
@@ -8627,6 +8651,8 @@ pub fn run() {
             update_project_asset_offset,
             update_project_asset_properties,
             update_project_audio_tracks,
+            update_project_interview_media,
+            download_project_interview_video,
             prepare_project_audio,
             apply_project_asset_generated_video,
             preserve_project_asset_preview_video,

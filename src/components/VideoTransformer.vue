@@ -26,6 +26,8 @@ const props = defineProps({
   canvasWidth: { type: Number, default: 960 },
   canvasHeight: { type: Number, default: 540 },
   onlineSource: { type: Boolean, default: false },
+  interviewSource: { type: Boolean, default: false },
+  sourceRefreshable: { type: Boolean, default: true },
   sourceExpiresAt: { type: Number, default: 0 },
   downloadAvailable: { type: Boolean, default: false },
   downloadLoading: { type: Boolean, default: false },
@@ -85,6 +87,12 @@ const isPlaying = ref(false);
 const propertiesPanelOpen = ref(true);
 const isTransformExpanded = ref(true);
 const isBeautyExpanded = ref(true);
+const isInterviewExpanded = ref(true);
+const interviewPreviewMode = ref('original');
+const INTERVIEW_PREVIEW_TABS = Object.freeze([
+  { value: 'original', label: '原素材' },
+  { value: 'digital-avatar', label: '生成数字人' },
+]);
 const materialResetConfirmVisible = ref(false);
 const transform = reactive({
   x: canvasWidth.value / 2,
@@ -838,6 +846,40 @@ function togglePropertiesPanel() {
   });
 }
 
+function setInterviewPreviewMode(value) {
+  if (INTERVIEW_PREVIEW_TABS.some((tab) => tab.value === value)) {
+    interviewPreviewMode.value = value;
+  }
+}
+
+function handleInterviewTabKeydown(event) {
+  const current = INTERVIEW_PREVIEW_TABS.findIndex(
+    (tab) => tab.value === interviewPreviewMode.value,
+  );
+  let next;
+  switch (event.key) {
+    case 'ArrowLeft':
+      next = (current + INTERVIEW_PREVIEW_TABS.length - 1) % INTERVIEW_PREVIEW_TABS.length;
+      break;
+    case 'ArrowRight':
+      next = (current + 1) % INTERVIEW_PREVIEW_TABS.length;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = INTERVIEW_PREVIEW_TABS.length - 1;
+      break;
+    default:
+      return;
+  }
+
+  event.preventDefault();
+  const value = INTERVIEW_PREVIEW_TABS[next].value;
+  setInterviewPreviewMode(value);
+  event.currentTarget.querySelector(`[data-interview-mode="${value}"]`)?.focus();
+}
+
 function handleWorkspaceTransitionEnd(event) {
   if (
     event.target === event.currentTarget &&
@@ -871,7 +913,7 @@ async function togglePlayback() {
 async function play() {
   if (!videoElement || !isReady.value) return false;
   if (
-    props.onlineSource &&
+    props.onlineSource && props.sourceRefreshable &&
     (!props.sourceExpiresAt ||
       props.sourceExpiresAt - ONLINE_SOURCE_REFRESH_MARGIN_MS <= Date.now())
   ) {
@@ -1272,13 +1314,77 @@ defineExpose({
             {{ materialResetLoading ? '重置中…' : '素材重置' }}
           </button>
         </div>
-        <div
-          class="properties-content"
-          :class="{ 'is-locked': propertiesLocked }"
-          :inert="propertiesLocked || undefined"
-          :aria-disabled="propertiesLocked"
-        >
-          <section class="property-section">
+        <div class="properties-content">
+          <section
+            v-if="interviewSource"
+            class="property-section interview-property-section"
+          >
+            <div class="section-heading">
+              <button
+                class="section-name"
+                type="button"
+                :aria-expanded="isInterviewExpanded"
+                aria-controls="interview-properties"
+                @click="isInterviewExpanded = !isInterviewExpanded"
+              >
+                <svg
+                  class="section-chevron"
+                  :class="{ collapsed: !isInterviewExpanded }"
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                >
+                  <path d="m4.5 6 3.5 3.5L11.5 6" />
+                </svg>
+                <span>店内采访</span>
+              </button>
+            </div>
+            <div
+              v-show="isInterviewExpanded"
+              id="interview-properties"
+              class="interview-property-rows"
+            >
+              <div
+                class="interview-preview-tabs"
+                role="tablist"
+                aria-label="店内采访预览模式"
+                @keydown="handleInterviewTabKeydown"
+              >
+                <button
+                  v-for="tab in INTERVIEW_PREVIEW_TABS"
+                  :id="`interview-tab-${tab.value}`"
+                  :key="tab.value"
+                  class="interview-preview-tab"
+                  :class="{ 'is-active': interviewPreviewMode === tab.value }"
+                  type="button"
+                  role="tab"
+                  :aria-selected="interviewPreviewMode === tab.value"
+                  :aria-controls="`interview-panel-${tab.value}`"
+                  :tabindex="interviewPreviewMode === tab.value ? 0 : -1"
+                  :data-interview-mode="tab.value"
+                  @click="setInterviewPreviewMode(tab.value)"
+                >
+                  {{ tab.label }}
+                </button>
+              </div>
+              <div
+                v-for="tab in INTERVIEW_PREVIEW_TABS"
+                v-show="interviewPreviewMode === tab.value"
+                :id="`interview-panel-${tab.value}`"
+                :key="tab.value"
+                role="tabpanel"
+                :aria-labelledby="`interview-tab-${tab.value}`"
+              >
+                <slot :name="`interview-${tab.value}`"></slot>
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="property-section"
+            :class="{ 'is-locked': propertiesLocked }"
+            :inert="propertiesLocked || undefined"
+            :aria-disabled="propertiesLocked"
+          >
             <div class="section-heading">
               <button
                 class="section-name"
@@ -1389,7 +1495,12 @@ defineExpose({
             </div>
           </section>
 
-          <section class="property-section">
+          <section
+            class="property-section"
+            :class="{ 'is-locked': propertiesLocked }"
+            :inert="propertiesLocked || undefined"
+            :aria-disabled="propertiesLocked"
+          >
             <div class="section-heading">
               <button
                 class="section-name"
@@ -2038,7 +2149,7 @@ defineExpose({
   scrollbar-width: thin;
 }
 
-.properties-content.is-locked {
+.property-section.is-locked {
   opacity: 0.5;
   pointer-events: none;
   user-select: none;
@@ -2265,6 +2376,55 @@ defineExpose({
 
 .section-chevron.collapsed {
   transform: rotate(-90deg);
+}
+
+.interview-property-rows {
+  padding: 8px 9px 10px;
+}
+
+.interview-preview-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #454545;
+  border-radius: 5px;
+  background: #191919;
+}
+
+.interview-preview-tab {
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: #ababab;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.interview-preview-tab:hover:not(.is-active) {
+  color: #e1e1e1;
+  background: #2d2d2d;
+}
+
+.interview-preview-tab.is-active {
+  border-color: #5b5b5b;
+  color: #ffffff;
+  background: #414141;
+  box-shadow: 0 1px 2px #00000033;
+}
+
+.interview-preview-tab:focus-visible {
+  outline: 2px solid #75a9ff;
+  outline-offset: 1px;
 }
 
 .reset-button {

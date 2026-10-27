@@ -33,6 +33,8 @@ import {
 import {
   createNarrationTask,
   getNarrationScenePlanList,
+  getNarrationVideoStatus,
+  submitNarrationVideo,
 } from '../api/narration';
 import {
   downloadTemplateCover,
@@ -52,6 +54,17 @@ import {
   getNarrationClipStyle,
   parseNarrationScenePlanResponse,
 } from '../utils/narrationScenePlan';
+import {
+  assertNarrationVideoResponse,
+  parseSpecialVideoSegments,
+  pollNarrationVideoStatus,
+  throwIfNarrationVideoAborted,
+} from '../utils/narrationVideo';
+import {
+  buildInterviewMediaPatch,
+  getInterviewNarrationClips,
+  hasSpecialMediaAsset,
+} from '../utils/interviewMedia';
 import {
   createProjectAudioWriter,
   getNarrationExpectedTimeMs,
@@ -605,6 +618,7 @@ const importProcessingCurrent = ref(0);
 const importProcessingTotal = ref(0);
 const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
+const specialMediaAssetControllers = new Map();
 let exportInterval = null;
 let exportFinishedAudio = null;
 let exportFinishedAudioContext = null;
@@ -1050,9 +1064,11 @@ const timelineSelectionStyle = computed(() => {
     transform: 'translateY(-50%)',
   };
 });
-// XML recording clips define task timing; only fetched scene-plan clips appear here.
-const narrationTimelineClips = computed(
-  () => narrationScenePlan.value?.clips || [],
+// Ordinary narration comes from scene-plan; interview audio comes from filled XML clips.
+const narrationTimelineClips = computed(() =>
+  hasSpecialMediaAsset(activeTemplateLocalInfo.value?.xmlContent)
+    ? getInterviewNarrationClips(projectAudioTracks.value.recording)
+    : narrationScenePlan.value?.clips || [],
 );
 const narrationTrackClips = computed(() =>
   narrationTimelineClips.value.map((clip) => ({
@@ -1216,6 +1232,9 @@ const selectedVideoGeneratePath = computed(() =>
     selectedVideoAssetId.value,
   ),
 );
+const selectedVideoIsInterview = computed(() =>
+  Boolean(findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview),
+);
 const selectedVideoPropertiesLocked = computed(
   () =>
     activeProjectHasPaid.value ||
@@ -1255,6 +1274,7 @@ function statusMeta(status) {
 async function goHome() {
   if (!(await saveProjectAudioBeforeLeaving())) return;
   await flushPendingAssetPropertyUpdates();
+  cancelSpecialMediaAssetProcessing();
   flushPendingProjectTemplateUpdate();
   pendingNarrationScenePlanTaskId = '';
   pendingNarrationScenePlanProjectId = '';
@@ -1361,6 +1381,7 @@ function getTemplateMaterialSummary(segments) {
 }
 
 function enterTemplatePreview(topic, templateId, localInfo) {
+  cancelSpecialMediaAssetProcessing();
   resetNarrationScenePlan();
   const title = topic.title || templateId;
   const segments = parseTemplateSegments(localInfo.xmlContent);
@@ -2108,7 +2129,7 @@ async function saveProjectAudioBeforeLeaving() {
   }
 }
 
-async function prepareCurrentProjectAudio() {
+async function prepareCurrentProjectMedia() {
   const projectDir = activeProjectDir.value;
   if (!projectDir) throw new Error('当前工程目录不存在');
   projectAudioPreparing.value = true;
@@ -2117,6 +2138,7 @@ async function prepareCurrentProjectAudio() {
     const xml = await invoke('prepare_project_audio', { projectDir });
     if (projectDir !== activeProjectDir.value) throw new Error('当前工程已切换，请重新操作');
     applyActiveProjectTemplateXml(xml);
+    await refreshInterviewVideoAssets(xml, projectDir);
   } finally {
     projectAudioPreparing.value = false;
   }
@@ -2131,8 +2153,22 @@ function stopNarrationScenePlanPolling() {
   }
 }
 
+function stopProjectNarrationScenePlanPolling(projectId) {
+  if (String(pendingNarrationScenePlanProjectId) === String(projectId)) {
+    pendingNarrationScenePlanTaskId = '';
+    pendingNarrationScenePlanProjectId = '';
+  }
+  if (String(activeBackendProjectId.value) === String(projectId)) {
+    stopNarrationScenePlanPolling();
+  }
+}
+
 function startNarrationScenePlanPolling(taskId) {
   if (!hasBackendId(taskId)) return;
+  if (!templateAllowsNarrationTask(activeTemplateLocalInfo.value?.xmlContent)) {
+    stopProjectNarrationScenePlanPolling(activeBackendProjectId.value);
+    return;
+  }
   const normalizedTaskId = String(taskId);
   if (
     narrationScenePlanTaskId === normalizedTaskId &&
@@ -2145,9 +2181,17 @@ function startNarrationScenePlanPolling(taskId) {
   narrationScenePlanLoading.value = true;
   const generation = narrationScenePlanPollGeneration;
   const projectId = String(activeBackendProjectId.value);
-  const isCurrent = () =>
-    generation === narrationScenePlanPollGeneration &&
-    projectId === String(activeBackendProjectId.value);
+  const isCurrent = () => {
+    if (
+      generation !== narrationScenePlanPollGeneration ||
+      projectId !== String(activeBackendProjectId.value)
+    ) return false;
+    if (!templateAllowsNarrationTask(activeTemplateLocalInfo.value?.xmlContent)) {
+      stopProjectNarrationScenePlanPolling(projectId);
+      return false;
+    }
+    return true;
+  };
 
   const poll = async () => {
     if (!isCurrent()) return;
@@ -2213,7 +2257,7 @@ function saveNarrationTaskDbId(projectId, taskDbId) {
   localStorage.setItem(NARRATION_TASK_STORAGE_KEY, JSON.stringify(stored));
 }
 
-function templateHasRecordingClips(xmlContent) {
+function templateAllowsNarrationTask(xmlContent) {
   const content = String(xmlContent || '').trim();
   if (!content) return false;
 
@@ -2222,6 +2266,11 @@ function templateHasRecordingClips(xmlContent) {
     console.warn('[narration-task] skipped: template XML is invalid');
     return false;
   }
+
+  // Special interview groups use video-submit/video/status instead of this task.
+  if (Array.from(xml.getElementsByTagName('media-asset')).some(
+    (asset) => String(asset.getAttribute('special') || '').trim().toLowerCase() === 'true',
+  )) return false;
 
   return Array.from(xml.getElementsByTagName('track')).some(
     (track) =>
@@ -2235,9 +2284,16 @@ async function ensureNarrationTask(
   userId,
   projectXml = activeTemplateLocalInfo.value?.xmlContent,
 ) {
-  if (!templateHasRecordingClips(projectXml)) {
+  const latestProjectXml = String(projectId) === String(activeBackendProjectId.value)
+    ? activeTemplateLocalInfo.value?.xmlContent || projectXml
+    : projectXml;
+  if (
+    !templateAllowsNarrationTask(projectXml) ||
+    !templateAllowsNarrationTask(latestProjectXml)
+  ) {
+    stopProjectNarrationScenePlanPolling(projectId);
     console.log(
-      '[narration-task] skipped: template has no recording track clips',
+      '[narration-task] skipped: template has special media assets or no recording track clips',
       { projectId },
     );
     return true;
@@ -2411,6 +2467,9 @@ function applyActiveProjectTemplateXml(projectXml) {
     ...activeTemplateLocalInfo.value,
     xmlContent: projectXml,
   };
+  if (!templateAllowsNarrationTask(projectXml)) {
+    stopProjectNarrationScenePlanPolling(activeBackendProjectId.value);
+  }
   scheduleProjectTemplateUpdate(projectXml);
 }
 
@@ -2630,6 +2689,7 @@ function hasDefaultTemplateVideos() {
   return importSegments.value.some((segment) =>
     segment.videos.some(
       (video) =>
+        !video.generatedInterview &&
         (Boolean(video?.localPath) || Boolean(video?.onlineOnly)) &&
         !isProjectImportedVideo(video),
     ),
@@ -2739,6 +2799,7 @@ function resolveTemplateAssetPath(filePath) {
 }
 
 function resolveTemplateVideoSource(filePath) {
+  if (/^https?:\/\//i.test(String(filePath || ''))) return filePath;
   const localPath = resolveTemplateAssetPath(filePath);
   return localPath ? convertFileSrc(localPath) : '';
 }
@@ -3274,7 +3335,28 @@ function getVideoTimelineState(key) {
   return videoTimelineStateCache[key] || null;
 }
 
-async function createTemplateAssetVideo(asset, index) {
+async function createTemplateAssetVideo(asset, index, { interview = false } = {}) {
+  if (interview) {
+    const filepath = String(asset.filepath || '').trim();
+    const onlineOnly = /^https?:\/\//i.test(filepath);
+    const durationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
+    return {
+      id: `interview-${asset.id}`,
+      name: `采访视频 ${index + 1}`,
+      duration: durationSeconds > 0 ? formatTimelineTick(durationSeconds) : '--',
+      durationSeconds,
+      source: resolveTemplateVideoSource(filepath),
+      localPath: onlineOnly ? '' : resolveTemplateAssetPath(filepath),
+      assetId: asset.id || '',
+      generatedInterview: true,
+      missing: false,
+      onlineOnly,
+      remoteFileName: '',
+      remoteObjectPath: '',
+      expiresAt: 0,
+      downloadLoading: false,
+    };
+  }
   const existingAssetIds = activeTemplateLocalInfo.value?.existingAssetIds;
   const hasExistenceSnapshot = Array.isArray(existingAssetIds);
   const exists =
@@ -3320,23 +3402,25 @@ async function createTemplateAssetVideo(asset, index) {
   };
 }
 
-async function initializeDefaultTemplateAssets() {
+async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) {
   const segments = importSegments.value;
+  const projectDir = activeProjectDir.value;
 
   for (const segment of segments) {
-    if (segment.special) {
-      continue;
-    }
-
     const state = getSegmentImportState(segment.id);
-    if (state.videos.length > 0 || !segment.defaultAssets?.length) {
+    const assets = segment.special
+      ? (segment.defaultAssets || []).filter((asset) => String(asset.filepath || '').trim())
+      : segment.defaultAssets || [];
+    if ((state.videos.length > 0 && !(segment.special && refreshSpecial)) ||
+        (!assets.length && !(segment.special && refreshSpecial))) {
       continue;
     }
 
     const videos = [];
-    for (const [index, asset] of segment.defaultAssets.entries()) {
-      videos.push(await createTemplateAssetVideo(asset, index));
+    for (const [index, asset] of assets.entries()) {
+      videos.push(await createTemplateAssetVideo(asset, index, { interview: segment.special }));
     }
+    if (projectDir !== activeProjectDir.value) return;
 
     segmentImportState[segment.id] = {
       imported: videos.length >= (Number(segment.count) || 0),
@@ -3345,7 +3429,19 @@ async function initializeDefaultTemplateAssets() {
   }
 }
 
+async function refreshInterviewVideoAssets(projectXml, projectDir) {
+  if (projectDir !== activeProjectDir.value || !hasSpecialMediaAsset(projectXml)) return;
+  activeTemplateSegments.value = parseTemplateSegments(projectXml);
+  await initializeDefaultTemplateAssets({ refreshSpecial: true });
+  if (projectDir !== activeProjectDir.value) return;
+  const selected = findTemplateVideoByKey(selectedVideoKey.value);
+  if (selected?.generatedInterview && selected.source !== selectedVideoSource.value) {
+    selectVideoForTimeline(selected, selectedStyleName.value);
+  }
+}
+
 function clearProjectEditingState() {
+  cancelSpecialMediaAssetProcessing();
   resetNarrationScenePlan();
   invalidateBeautyPreview();
   videoTransformerRef.value?.pause?.();
@@ -4030,20 +4126,50 @@ function isSpecialMediaAssetUploading(segment) {
   return Boolean(segment?.special && uploadKey && specialMediaAssetUploadIds.has(uploadKey));
 }
 
+function cancelSpecialMediaAssetProcessing() {
+  for (const controller of specialMediaAssetControllers.values()) controller.abort();
+  specialMediaAssetControllers.clear();
+  specialMediaAssetUploadIds.clear();
+}
+
+async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, projectDir, assertCurrent) {
+  const patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
+  await projectAudioWriter.flush();
+  assertCurrent();
+  const projectXml = await invoke('update_project_interview_media', { projectDir, patch });
+  assertCurrent();
+  applyActiveProjectTemplateXml(projectXml);
+  hydrateProjectAudioVolumes();
+  await refreshInterviewVideoAssets(projectXml, projectDir);
+  assertCurrent();
+}
+
 async function uploadSpecialMediaAsset(segment) {
   if (activeProjectReadOnly.value || !segment?.special) return;
 
   const uploadKey = String(segment?.id || segment?.sourceId || '').trim();
   if (!uploadKey || specialMediaAssetUploadIds.has(uploadKey)) return;
+  const controller = new AbortController();
+  const projectId = String(activeBackendProjectId.value || '').trim();
+  const projectDir = activeProjectDir.value;
+  const xmlContent = activeTemplateLocalInfo.value?.xmlContent || '';
+  specialMediaAssetControllers.set(uploadKey, controller);
   specialMediaAssetUploadIds.add(uploadKey);
+  const assertCurrent = () => {
+    if (String(activeBackendProjectId.value || '').trim() !== projectId ||
+        projectDir !== activeProjectDir.value) controller.abort();
+    throwIfNarrationVideoAborted(controller.signal);
+  };
 
   try {
+    if (!projectDir) throw new Error('当前工程目录不存在');
+    const segments = parseSpecialVideoSegments(xmlContent, segment.sourceId);
     const filePath = await pickMp4VideoPath();
+    assertCurrent();
     if (!filePath) return;
 
     const bucket = getStoredUploadBucket('video');
     const renterId = String(getStoredTenantId() || '').trim();
-    const projectId = String(activeBackendProjectId.value || '').trim();
     if (!bucket) throw new Error('视频上传桶配置缺失，请重新登录');
     if (!renterId || !projectId) {
       throw new Error('租户或工程信息不完整，无法上传视频');
@@ -4051,6 +4177,7 @@ async function uploadSpecialMediaAsset(segment) {
 
     const prefix = `${renterId}/${projectId}/tmp/`;
     const credentialResponse = await getUploadCredential({ bucket, prefix });
+    assertCurrent();
     const credential = normalizeBosUploadCredential(credentialResponse);
     if (credential.bucket && credential.bucket !== bucket) {
       throw new Error('上传凭证返回的存储桶与本地视频桶配置不一致');
@@ -4061,7 +4188,7 @@ async function uploadSpecialMediaAsset(segment) {
     }
     const fileName = createRandomBosVideoFileName();
     const objectKey = `${prefix}${fileName}`;
-    const result = await uploadLocalMp4ToBos({
+    await uploadLocalMp4ToBos({
       filePath,
       bucket,
       objectKey,
@@ -4070,16 +4197,46 @@ async function uploadSpecialMediaAsset(segment) {
       secretAccessKey: credential.secretAccessKey,
       sessionToken: credential.sessionToken,
     });
-    console.log('[special-media-asset] BOS upload completed:', {
-      segmentId: segment.sourceId,
-      fileName,
-      ...result,
+    assertCurrent();
+    const response = await getBosDownloadUrl(
+      encodeBase64Url(`${bucket}/${objectKey}`),
+    );
+    assertCurrent();
+    if (!isSuccessfulBosPresignedUrlResponse(response)) {
+      throw new Error(response?.msg || '视频下载地址获取失败');
+    }
+    const url = String(response?.data?.url || '').trim();
+    if (!url) throw new Error('视频下载接口未返回地址');
+    const submitted = await submitNarrationVideo({
+      projectId: normalizeBackendId(projectId),
+      videoUrl: url,
+      language: 'zh',
+      genDigitalAvatar: false,
+      analyzeVideo: false,
+      useCache: true,
+      segments,
+    }, { signal: controller.signal });
+    assertCurrent();
+    assertNarrationVideoResponse(submitted, '采访视频提交失败');
+    const taskId = String(submitted?.data?.taskId || '').trim();
+    if (!taskId) throw new Error('视频提交接口未返回 taskId');
+    const completed = await pollNarrationVideoStatus(taskId, {
+      getStatus: getNarrationVideoStatus,
+      signal: controller.signal,
     });
+    assertCurrent();
+    await applyInterviewVideoResult(completed, segment.sourceId, xmlContent, projectDir, assertCurrent);
+    assertCurrent();
+    console.log(completed);
   } catch (error) {
-    console.error('[special-media-asset] BOS upload failed:', error);
-    systemMessage.error(error?.message || '视频上传失败');
+    if (controller.signal.aborted || error?.name === 'AbortError') return;
+    console.error('[special-media-asset] video processing failed:', error);
+    systemMessage.error(error?.message || '采访视频处理失败');
   } finally {
-    specialMediaAssetUploadIds.delete(uploadKey);
+    if (specialMediaAssetControllers.get(uploadKey) === controller) {
+      specialMediaAssetControllers.delete(uploadKey);
+      specialMediaAssetUploadIds.delete(uploadKey);
+    }
   }
 }
 
@@ -5023,8 +5180,8 @@ async function startSidebarVideoPreview() {
 
   try {
     await processCurrentDirtyAssetVideoBeforeCompose();
-    projectPreviewStatus.value = '正在准备工程音频...';
-    await prepareCurrentProjectAudio();
+    projectPreviewStatus.value = '正在下载并准备工程音视频...';
+    await prepareCurrentProjectMedia();
 
     projectPreviewProgressUnlisten?.();
     projectPreviewProgressUnlisten = await listen(
@@ -6088,7 +6245,7 @@ async function activateDraftProjectWorkspace(
 
   startPendingNarrationScenePlanPolling(detail.projectId);
   const narrationTaskId = readNarrationTaskDbId(detail.projectId);
-  if (hasBackendId(narrationTaskId) && templateHasRecordingClips(templateXml)) {
+  if (hasBackendId(narrationTaskId) && templateAllowsNarrationTask(templateXml)) {
     startNarrationScenePlanPolling(narrationTaskId);
   }
 
@@ -6633,7 +6790,7 @@ async function selectExportFile() {
     }
 
     await processCurrentDirtyAssetVideoBeforeCompose();
-    await prepareCurrentProjectAudio();
+    await prepareCurrentProjectMedia();
     const projectSynced = await flushPendingProjectTemplateUpdate();
     if (!projectSynced) {
       throw new Error('工程信息同步失败，请稍后重试导出');
@@ -6778,7 +6935,7 @@ async function startExportProgress() {
     resetExportProgress();
     exportStatus.value = '正在确认导出...';
     // Preparation can fail (expired URL/network). Do it before recording/deducting export.
-    await prepareCurrentProjectAudio();
+    await prepareCurrentProjectMedia();
     console.log('[export] recording project export before compose');
     const exportAllowed = await ensureProjectExportRecorded(
       exportSelectedPath.value,
@@ -7101,6 +7258,7 @@ async function handleTransformerSourceRefreshRequest() {
 function handleTransformerError(message) {
   if (
     selectedVideoOnlineOnly.value &&
+    !findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview &&
     !onlineAssetErrorRetries.has(selectedVideoKey.value)
   ) {
     onlineAssetErrorRetries.add(selectedVideoKey.value);
@@ -7400,6 +7558,27 @@ async function runTemplateAssetDownloads(tasks, title = '') {
 async function downloadSelectedOnlineVideo() {
   const video = findTemplateVideoByKey(selectedVideoKey.value);
   if (!video?.onlineOnly || video.downloadLoading) return;
+  if (video.generatedInterview) {
+    const projectDir = activeProjectDir.value;
+    const projectId = activeBackendProjectId.value;
+    video.downloadLoading = true;
+    selectedVideoDownloadLoading.value = true;
+    try {
+      await projectAudioWriter.flush();
+      const projectXml = await invoke('download_project_interview_video', { projectDir, assetId: video.assetId });
+      if (projectDir !== activeProjectDir.value || projectId !== activeBackendProjectId.value) return;
+      applyActiveProjectTemplateXml(projectXml);
+      await refreshInterviewVideoAssets(projectXml, projectDir);
+    } catch (error) {
+      if (projectDir === activeProjectDir.value) systemMessage.error(error?.message || '采访视频下载失败，请重试');
+    } finally {
+      video.downloadLoading = false;
+      if (projectDir === activeProjectDir.value && selectedVideoKey.value === video.id) {
+        selectedVideoDownloadLoading.value = false;
+      }
+    }
+    return;
+  }
   const remote = getTemplateAssetRemoteInfo(video.remoteFileName);
   if (!remote) {
     systemMessage.error('模板桶或视频路径不完整');
@@ -8237,6 +8416,7 @@ onMounted(() => {
 
 // 离开页面时释放全局监听、定时器和本地视频 URL。
 onBeforeUnmount(() => {
+  cancelSpecialMediaAssetProcessing();
   void projectAudioWriter.flush().catch((error) => console.error('[project-audio] final save failed:', error));
   pendingNarrationScenePlanTaskId = '';
   pendingNarrationScenePlanProjectId = '';
@@ -8879,7 +9059,7 @@ onBeforeUnmount(() => {
                             />
                             {{
                               isSpecialMediaAssetUploading(style)
-                                ? '上传中…'
+                                ? '处理中…'
                                 : style.special
                                   ? '一键导入'
                                   : collection.isGroup
@@ -8889,7 +9069,7 @@ onBeforeUnmount(() => {
                           </button>
                         </div>
                         <div
-                          v-if="!style.special && style.videos.length"
+                          v-if="style.videos.length"
                           class="p-3 space-y-2 border-t border-outline-variant videoContent"
                         >
                           <div
@@ -8948,6 +9128,7 @@ onBeforeUnmount(() => {
                               </div>
                             </div>
                             <button
+                              v-if="!style.special"
                               type="button"
                               class="px-2 py-1 rounded text-[10px] font-bold shrink-0 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                               :class="
@@ -9101,6 +9282,8 @@ onBeforeUnmount(() => {
                 :edit-again-loading="projectCopying"
                 :material-reset-loading="materialResetting"
                 :online-source="selectedVideoOnlineOnly"
+                :interview-source="selectedVideoIsInterview"
+                :source-refreshable="!selectedVideoIsInterview"
                 :source-expires-at="selectedVideoSourceExpiresAt"
                 :download-available="selectedVideoOnlineOnly"
                 :download-loading="selectedVideoDownloadLoading"

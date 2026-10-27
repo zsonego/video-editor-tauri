@@ -13,3 +13,19 @@ export function getNarrationScenePlanList(taskId) {
     method: "GET",
   });
 }
+
+export function submitNarrationVideo(data, { signal } = {}) {
+  return request('/api/narration/video-submit', {
+    method: 'POST',
+    data,
+    signal,
+  });
+}
+
+export function getNarrationVideoStatus(taskId, { signal } = {}) {
+  return request('/api/narration/video/status', {
+    method: 'GET',
+    data: { taskId: String(taskId) },
+    signal,
+  });
+}

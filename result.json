@@ -1,297 +1,350 @@
 {
-    "type": 1,
-    "optionList": [
-        {
-            "startTime": "79520",
-            "endTime": "99680",
-            "originalAudio": [
-                {
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_generated_0.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A21Z%2F3600%2Fhost%2F7e7231952ef7841ad2038b55a7cc8e8b53f55d5a90c6b405ccc6052a85acea4b",
-                    "audio_text": "很多个瞬间，我会生出一个贪心的念头"
-                },
-                {
-                    "audio_text": "很多个瞬间，我会生出一个贪心的念头",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_0.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A02Z%2F3600%2Fhost%2Fd7a68dc6acb3422276a7f9ea98cedca07e4303b61e9bdc93d7bbacdaea4d9f3b"
-                },
-                {
-                    "audio_text": "如果时光可以暂停，该多好。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_1.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A02Z%2F3600%2Fhost%2Fdd4192cac3df5cbc6b027b6fb3ea27db41762148b063ed3beb786321495ac546"
-                },
-                {
-                    "audio_text": "我想把时间就定格在今天，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_2.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A03Z%2F3600%2Fhost%2F0a63b85dcca39a52b55a1044d602545eb9914c8ab4d452e3fe4fe91509eefa75"
-                },
-                {
-                    "audio_text": "留住你这般小小的模样",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_3.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A03Z%2F3600%2Fhost%2F7922ae064c5ccc64325fdccf3cd85a466b82b845ee09a850d4b555bc8c1a058e"
-                },
-                {
-                    "audio_text": "留住你全然依赖我的时刻，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_4.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A04Z%2F3600%2Fhost%2F4fdf92726d4c22ecffde1c8e5a1c370ec7b34a948aaf32133523d2b7769d4c40"
-                },
-                {
-                    "audio_text": "你的一举一动，仿佛都在为这一刻的时光诠释美好，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_6.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A05Z%2F3600%2Fhost%2F5ef0f437b5b401fa101fcd66872126575ffe15c6e6acebf0f32c206c01cdb619"
-                },
-                {
-                    "audio_text": "你是那么可爱，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_5.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A04Z%2F3600%2Fhost%2F2903669a19fc334d556d546ec41a17ea65a7d116f0fcaa460afd89632f8503f9"
-                },
-                {
-                    "audio_text": "小小的身体，自带世间最干净的柔软。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_7.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A05Z%2F3600%2Fhost%2F059559f85fd518cc8530a092b2552cb29b9a52a398a0becc4a80bc25a29e80db"
-                },
-                {
-                    "audio_text": "浅浅的呼吸，安静的眉眼，可爱的声音，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_8.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A06Z%2F3600%2Fhost%2F25758cbaf26b376293eb497070e55281bc1f0759a0173a9489287c72edd21610"
-                },
-                {
-                    "audio_text": "都盛满了，独属于你的纯粹与暖意",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_9.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A06Z%2F3600%2Fhost%2F89c306bebc8dcf353a2a09f8879c5f347143403a1271705b13f6c7b3acc3654c"
-                },
-                {
-                    "audio_text": "强行的把时光停留在今天，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_18.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A11Z%2F3600%2Fhost%2Fd855bc459cc2b036ab662c82779512f0f372e9cfbeb1d59ce4bbd6133cc240bd"
-                },
-                {
-                    "audio_text": "小心翼翼的守护这份小美好，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_12.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A08Z%2F3600%2Fhost%2Ff0bd2d3d4e399828ef29588aa3e21e48ae92f20c48392f9e7fe11e51dc81e7fc"
-                },
-                {
-                    "audio_text": "我们用心收藏每一个细碎又闪光的瞬间。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_11.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A08Z%2F3600%2Fhost%2F7c7417a36e32d34fe47524bbe2615fab502e5ff9d6ace9720e4a25ca672eba75"
-                },
-                {
-                    "audio_text": "初为父母满眼都是这般动人的光景",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_10.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A07Z%2F3600%2Fhost%2F43f60f8ff16093bd26acf7a51bd57cd65dedfb5f0ff52e9bd85c1e6a3fc93705"
-                },
-                {
-                    "audio_text": "珍惜这份捧在手心的生命馈赠，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_13.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A09Z%2F3600%2Fhost%2F32f3ecdb82d9b9c5469869e649dbc967de6a719696b7d7104003a9bbb5687625"
-                },
-                {
-                    "audio_text": "可是我不能这么自私。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_17.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A11Z%2F3600%2Fhost%2Fac3e316b4780f56a2ff94bec9a835d39f3cb2ba8be1fd918489515b72013f8b3"
-                },
-                {
-                    "audio_text": "你的人生不该困在这短暂的襁褓时光里，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_19.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A12Z%2F3600%2Fhost%2F740c4ec807847895322933b97403b2e174478d24c738cc42d1d1d389f4f28b17"
-                },
-                {
-                    "audio_text": "不必强行暂停，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_30.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A18Z%2F3600%2Fhost%2F4daec74c91b5be7e7d3b68059a872565b848af1b2be203d0dd5e88e37619b0ff"
-                },
-                {
-                    "audio_text": "不必执着留住此刻，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_31.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A18Z%2F3600%2Fhost%2Ff263041d4cdb7d2d4e0f52df7164b8feeae72d5ad52b97a4993a0c1b50a9ab91"
-                },
-                {
-                    "audio_text": "时光终究要往前走，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_29.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A17Z%2F3600%2Fhost%2F3b126c13f4402499c21b94b26cebd75456a19cb2cd8e6ecf72002facce1c645c"
-                },
-                {
-                    "audio_text": "只要有你在，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_32.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A19Z%2F3600%2Fhost%2F0fb5080059bdd01b7ccf24899c79a3ce0407df8ab82585e1d6799c5f5d67f671"
-                },
-                {
-                    "audio_text": "爸爸妈妈永远守护着你，陪伴着你，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_28.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A17Z%2F3600%2Fhost%2Faff45688fa1a7a3976bb295b7bc4d67486a333421eedbfbd86eeb42777ba8fe7"
-                },
-                {
-                    "audio_text": "每一段时光都足够绚烂",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_33.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A19Z%2F3600%2Fhost%2F02a4c199bb6e6ecaa5c6496102d2eadad52fae8c4c443f9e15672c6a924a8ffa"
-                },
-                {
-                    "audio_text": "在未来的时光里，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_27.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A16Z%2F3600%2Fhost%2F736f3a0c7b43ac9c24aba75ca503b1ac8736df488d30ed9dac17a32362f8fd3e"
-                },
-                {
-                    "audio_text": "未来本就属于你。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_20.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A12Z%2F3600%2Fhost%2Fdadf0c8e13fec19f8f5444117378ab8009aeda9d9e5689a3758e0500ef79bf55"
-                },
-                {
-                    "audio_text": "你要去感受风去，学会奔跑，去看见山川与烟火，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_21.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A13Z%2F3600%2Fhost%2Fc3d88c69ed8d7c1cb7345e8ead7df8aced16bc065fc0c0cfb21491cc18c36144"
-                },
-                {
-                    "audio_text": "去拥有属于你自己的辽阔世界",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_22.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A13Z%2F3600%2Fhost%2F68f4781cb533c34beff48eeda8c4b58ee4a6127f2bb86cbebad7419cd7672e98"
-                },
-                {
-                    "audio_text": "就是看着他就内心充满了幸福的感觉啊。比如下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_15.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A10Z%2F3600%2Fhost%2F5faf9155fddae10beb357cf855e43a07c9ea4c5ea0cca59d164f637b454028ce"
-                },
-                {
-                    "audio_text": "他好像是给我们的一个礼物一样吧，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_14.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A09Z%2F3600%2Fhost%2F9b99a51a37c1ce1fc968c27f582dba6ca07c95b383eb02b1910caaf1864288ae"
-                },
-                {
-                    "audio_text": "首先第一点啊，希望你在未来健健康康的成长。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_24.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A14Z%2F3600%2Fhost%2F9b2a8cf1e792bdf3d3baf7f7d20174ca8c7f4c351ba0c7ee2302ba780179e78b"
-                },
-                {
-                    "audio_text": "我们的这个世界非常的广阔。希望你以后呢能多去走出去看看爸爸和妈妈永远在你的背后支持你哈，做你最坚强的这个港湾，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_26.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A16Z%2F3600%2Fhost%2F7e0ca844ecd552aa1e8f2696e4759f32f3f42906567d73a7a2dd8d421e5e3b20"
-                },
-                {
-                    "audio_text": "有一个强健的身体",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_25.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A15Z%2F3600%2Fhost%2F2dc9c3b961cfcd773c20ea8a53529b2d0dfcd7d9aafc8cebd15710e617b1e7e5"
-                },
-                {
-                    "audio_text": "爸爸在这里有几句话想给未来的，你说一说。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_23.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A14Z%2F3600%2Fhost%2F0c36380596c66ca6e1b5c9bda3e63c8c52a80c15ac804970280bd314032a1940"
-                },
-                {
-                    "audio_text": "狗就很有目标感",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_16.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A10Z%2F3600%2Fhost%2F930d4de72004ecac4df66e0002b4d961cdfaef9e19d63fe9ac8d0cd81bf368dc"
-                }
-            ]
-        },
-        {
-            "startTime": "128880",
-            "endTime": "152000",
-            "originalAudio": [
-                {
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_generated_1.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A22Z%2F3600%2Fhost%2Fe95a4cf601904fd19a91c045367ea258aa71e4819d9be6836524469c8117fc13",
-                    "audio_text": "你要去感受风去，学会奔跑，去看见山川与烟火，"
-                },
-                {
-                    "audio_text": "你要去感受风去，学会奔跑，去看见山川与烟火，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_21.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A13Z%2F3600%2Fhost%2Fc3d88c69ed8d7c1cb7345e8ead7df8aced16bc065fc0c0cfb21491cc18c36144"
-                },
-                {
-                    "audio_text": "去拥有属于你自己的辽阔世界",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_22.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A13Z%2F3600%2Fhost%2F68f4781cb533c34beff48eeda8c4b58ee4a6127f2bb86cbebad7419cd7672e98"
-                },
-                {
-                    "audio_text": "你的人生不该困在这短暂的襁褓时光里，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_19.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A12Z%2F3600%2Fhost%2F740c4ec807847895322933b97403b2e174478d24c738cc42d1d1d389f4f28b17"
-                },
-                {
-                    "audio_text": "可是我不能这么自私。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_17.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A11Z%2F3600%2Fhost%2Fac3e316b4780f56a2ff94bec9a835d39f3cb2ba8be1fd918489515b72013f8b3"
-                },
-                {
-                    "audio_text": "爸爸妈妈永远守护着你，陪伴着你，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_28.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A17Z%2F3600%2Fhost%2Faff45688fa1a7a3976bb295b7bc4d67486a333421eedbfbd86eeb42777ba8fe7"
-                },
-                {
-                    "audio_text": "我们的这个世界非常的广阔。希望你以后呢能多去走出去看看爸爸和妈妈永远在你的背后支持你哈，做你最坚强的这个港湾，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_26.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A16Z%2F3600%2Fhost%2F7e0ca844ecd552aa1e8f2696e4759f32f3f42906567d73a7a2dd8d421e5e3b20"
-                },
-                {
-                    "audio_text": "未来本就属于你。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_20.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A12Z%2F3600%2Fhost%2Fdadf0c8e13fec19f8f5444117378ab8009aeda9d9e5689a3758e0500ef79bf55"
-                },
-                {
-                    "audio_text": "不必强行暂停，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_30.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A18Z%2F3600%2Fhost%2F4daec74c91b5be7e7d3b68059a872565b848af1b2be203d0dd5e88e37619b0ff"
-                },
-                {
-                    "audio_text": "不必执着留住此刻，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_31.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A18Z%2F3600%2Fhost%2Ff263041d4cdb7d2d4e0f52df7164b8feeae72d5ad52b97a4993a0c1b50a9ab91"
-                },
-                {
-                    "audio_text": "每一段时光都足够绚烂",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_33.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A19Z%2F3600%2Fhost%2F02a4c199bb6e6ecaa5c6496102d2eadad52fae8c4c443f9e15672c6a924a8ffa"
-                },
-                {
-                    "audio_text": "时光终究要往前走，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_29.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A17Z%2F3600%2Fhost%2F3b126c13f4402499c21b94b26cebd75456a19cb2cd8e6ecf72002facce1c645c"
-                },
-                {
-                    "audio_text": "强行的把时光停留在今天，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_18.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A11Z%2F3600%2Fhost%2Fd855bc459cc2b036ab662c82779512f0f372e9cfbeb1d59ce4bbd6133cc240bd"
-                },
-                {
-                    "audio_text": "初为父母满眼都是这般动人的光景",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_10.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A07Z%2F3600%2Fhost%2F43f60f8ff16093bd26acf7a51bd57cd65dedfb5f0ff52e9bd85c1e6a3fc93705"
-                },
-                {
-                    "audio_text": "我们用心收藏每一个细碎又闪光的瞬间。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_11.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A08Z%2F3600%2Fhost%2F7c7417a36e32d34fe47524bbe2615fab502e5ff9d6ace9720e4a25ca672eba75"
-                },
-                {
-                    "audio_text": "小心翼翼的守护这份小美好，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_12.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A08Z%2F3600%2Fhost%2Ff0bd2d3d4e399828ef29588aa3e21e48ae92f20c48392f9e7fe11e51dc81e7fc"
-                },
-                {
-                    "audio_text": "珍惜这份捧在手心的生命馈赠，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_13.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A09Z%2F3600%2Fhost%2F32f3ecdb82d9b9c5469869e649dbc967de6a719696b7d7104003a9bbb5687625"
-                },
-                {
-                    "audio_text": "在未来的时光里，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_27.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A16Z%2F3600%2Fhost%2F736f3a0c7b43ac9c24aba75ca503b1ac8736df488d30ed9dac17a32362f8fd3e"
-                },
-                {
-                    "audio_text": "只要有你在，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_32.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A19Z%2F3600%2Fhost%2F0fb5080059bdd01b7ccf24899c79a3ce0407df8ab82585e1d6799c5f5d67f671"
-                },
-                {
-                    "audio_text": "爸爸在这里有几句话想给未来的，你说一说。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_23.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A14Z%2F3600%2Fhost%2F0c36380596c66ca6e1b5c9bda3e63c8c52a80c15ac804970280bd314032a1940"
-                },
-                {
-                    "audio_text": "首先第一点啊，希望你在未来健健康康的成长。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_24.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A14Z%2F3600%2Fhost%2F9b2a8cf1e792bdf3d3baf7f7d20174ca8c7f4c351ba0c7ee2302ba780179e78b"
-                },
-                {
-                    "audio_text": "他好像是给我们的一个礼物一样吧，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_14.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A09Z%2F3600%2Fhost%2F9b99a51a37c1ce1fc968c27f582dba6ca07c95b383eb02b1910caaf1864288ae"
-                },
-                {
-                    "audio_text": "有一个强健的身体",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_25.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A15Z%2F3600%2Fhost%2F2dc9c3b961cfcd773c20ea8a53529b2d0dfcd7d9aafc8cebd15710e617b1e7e5"
-                },
-                {
-                    "audio_text": "就是看着他就内心充满了幸福的感觉啊。比如下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_15.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A10Z%2F3600%2Fhost%2F5faf9155fddae10beb357cf855e43a07c9ea4c5ea0cca59d164f637b454028ce"
-                },
-                {
-                    "audio_text": "很多个瞬间，我会生出一个贪心的念头",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_0.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A02Z%2F3600%2Fhost%2Fd7a68dc6acb3422276a7f9ea98cedca07e4303b61e9bdc93d7bbacdaea4d9f3b"
-                },
-                {
-                    "audio_text": "留住你这般小小的模样",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_3.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A03Z%2F3600%2Fhost%2F7922ae064c5ccc64325fdccf3cd85a466b82b845ee09a850d4b555bc8c1a058e"
-                },
-                {
-                    "audio_text": "你的一举一动，仿佛都在为这一刻的时光诠释美好，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_6.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A05Z%2F3600%2Fhost%2F5ef0f437b5b401fa101fcd66872126575ffe15c6e6acebf0f32c206c01cdb619"
-                },
-                {
-                    "audio_text": "小小的身体，自带世间最干净的柔软。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_7.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A05Z%2F3600%2Fhost%2F059559f85fd518cc8530a092b2552cb29b9a52a398a0becc4a80bc25a29e80db"
-                },
-                {
-                    "audio_text": "浅浅的呼吸，安静的眉眼，可爱的声音，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_8.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A06Z%2F3600%2Fhost%2F25758cbaf26b376293eb497070e55281bc1f0759a0173a9489287c72edd21610"
-                },
-                {
-                    "audio_text": "都盛满了，独属于你的纯粹与暖意",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_9.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A06Z%2F3600%2Fhost%2F89c306bebc8dcf353a2a09f8879c5f347143403a1271705b13f6c7b3acc3654c"
-                },
-                {
-                    "audio_text": "你是那么可爱，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_5.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A04Z%2F3600%2Fhost%2F2903669a19fc334d556d546ec41a17ea65a7d116f0fcaa460afd89632f8503f9"
-                },
-                {
-                    "audio_text": "留住你全然依赖我的时刻，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_4.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A04Z%2F3600%2Fhost%2F4fdf92726d4c22ecffde1c8e5a1c370ec7b34a948aaf32133523d2b7769d4c40"
-                },
-                {
-                    "audio_text": "我想把时间就定格在今天，",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_2.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A03Z%2F3600%2Fhost%2F0a63b85dcca39a52b55a1044d602545eb9914c8ab4d452e3fe4fe91509eefa75"
-                },
-                {
-                    "audio_text": "如果时光可以暂停，该多好。",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_1.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A02Z%2F3600%2Fhost%2Fdd4192cac3df5cbc6b027b6fb3ea27db41762148b063ed3beb786321495ac546"
-                },
-                {
-                    "audio_text": "狗就很有目标感",
-                    "audio_url": "https://aicutx.bj.bcebos.com/aicut/c72bf70b-dd3c-4e35-ad2f-ea762daa5934_original_16.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-22T08%3A47%3A10Z%2F3600%2Fhost%2F930d4de72004ecac4df66e0002b4d961cdfaef9e19d63fe9ac8d0cd81bf368dc"
-                }
-            ]
-        }
-    ]
+    "msg": "查询成功",
+    "code": 0,
+    "data": {
+        "asr_segments": [
+            {
+                "end": 25105,
+                "start": 19990,
+                "text": "就是刚开始他出生的时候就感觉就是一个"
+            },
+            {
+                "end": 29005,
+                "start": 26050,
+                "text": "很小的一个就是一个小小的孩子而已"
+            },
+            {
+                "end": 32505,
+                "start": 29840,
+                "text": "啊，当时还没有什么太多的感觉"
+            },
+            {
+                "end": 42425,
+                "start": 33520,
+                "text": "可是慢慢的在这3个月的时间内啊，天天陪着他一起啊，看着他一天一天的变化，就感觉，"
+            },
+            {
+                "end": 47385,
+                "start": 43190,
+                "text": "他好像是给我们的一个礼物一样吧"
+            },
+            {
+                "end": 59415,
+                "start": 48210,
+                "text": "就是看着他就内心充满了幸福的感觉啊。比如说下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出，"
+            },
+            {
+                "end": 61985,
+                "start": 60350,
+                "text": "都就很有目标感"
+            },
+            {
+                "end": 71715,
+                "start": 63410,
+                "text": "反正他的到来还是让我们都感到了非常的幸福和开心啊，就是一个上天的礼物一样，"
+            },
+            {
+                "end": 91075,
+                "start": 88690,
+                "text": "就感觉在没有宝宝之前，"
+            },
+            {
+                "end": 94795,
+                "start": 92240,
+                "text": "就自己的人生呢好像就，"
+            },
+            {
+                "end": 102265,
+                "start": 95700,
+                "text": "就是为自己的一些，比如说自己的一些理想啊，一些爱好啊，在努力一样啊"
+            },
+            {
+                "end": 108195,
+                "start": 103050,
+                "text": "可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。"
+            },
+            {
+                "end": 138405,
+                "start": 109020,
+                "text": "啊，每天就想着哎回家看一下宝宝，看一下他今天的变化，感觉自己的这个努力有了一个更加明确的目标一样啊，就想着哎这个小孩啊他来到我们这个家里面，你想着如何去抚养他，如何去培养他，希望他以后什么成为什么样的一个人啊，就感觉自己的努力更有目标感一样啊，更更有方向一些"
+            },
+            {
+                "end": 156915,
+                "start": 145550,
+                "text": "我觉得肯定是幸福吧。虽然他有时候也很呃哭哭闹闹啊，有时候哄他睡觉也很麻烦。可是当他熟睡的时候，你看着他啊，"
+            },
+            {
+                "end": 159595,
+                "start": 157770,
+                "text": "觉得一切的这个，"
+            },
+            {
+                "end": 164075,
+                "start": 160560,
+                "text": "辛苦啊，也就没有什么事情啊，也没有什么大不了"
+            },
+            {
+                "end": 165515,
+                "start": 164680,
+                "text": "而且看着，"
+            },
+            {
+                "end": 173125,
+                "start": 166370,
+                "text": "全家上下啊，无论是他的妈妈啊，还有他的爷爷奶奶，外公外婆啊"
+            },
+            {
+                "end": 174865,
+                "start": 173980,
+                "text": "大家在一起，"
+            },
+            {
+                "end": 180955,
+                "start": 175720,
+                "text": "为了这个嗯小宝宝的到来啊，都发自内心的一个"
+            },
+            {
+                "end": 189225,
+                "start": 181820,
+                "text": "感动和幸福。所以说我觉得这个宝宝的到来给我们最大的还是一个幸福的感觉啊"
+            },
+            {
+                "end": 200095,
+                "start": 197710,
+                "text": "嗯我觉得最开始啊就是。"
+            },
+            {
+                "end": 227315,
+                "start": 201010,
+                "text": "他可能最开始他这个嗯发育啊还不是非常的健全啊，所以他只会哭啊闹啊这种或者是就是安安心心的睡觉。现在他稍微大一点了之后啊，他的这个身体方面发育的就更好嘛。他偶尔哈会在睡觉的时候，他那种做做美梦一样傻笑一下。就是你旁边突然看到了他会心的一笑，你就感觉哇这个小朋友好可爱，好可爱"
+            },
+            {
+                "end": 243635,
+                "start": 228070,
+                "text": "我觉得是这样的一个瞬间，他突然笑的一个瞬间。虽然他现在的笑容可能只是那种不自觉的笑容吧。但是我们看到的时候就觉得嗯他好像是在对你笑一样。就这个时候看上看上去就非常的可爱心里面非常的高兴。"
+            },
+            {
+                "end": 291055,
+                "start": 254810,
+                "text": "呃，我觉得肯定都是满分啊。我觉得宝宝他到我们这个家里面来之后，我觉得还是非常的让我们省心。他也没有什么呃出现什么不舒服的地方啊，他就每天开开心心干饭，然后茁壮成长。当然这个期间肯定也非常的辛苦自己的老婆啊。因为有这段时间，我可能还要上班之类的。就家里面主要是他负责嘛啊有时候我的耐心也没有那么好像小孩哭闹的时候，我可能一下哄不下来啊，我可能就。"
+            },
+            {
+                "end": 301067,
+                "start": 291740,
+                "text": "就感觉很很无奈。但是呢我媳妇儿她就非常的有耐心，慢慢的呃安抚宝宝啊，甚至有时候深更半夜"
+            }
+        ],
+        "cache_hit": false,
+        "current_stage": "completed",
+        "elapsed_ms": 549523,
+        "estimated_remaining_ms": 0,
+        "estimated_total_ms": 549523,
+        "original_videos": [
+            {
+                "video_text": "就是刚开始他出生的时候就感觉就是一个",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A36Z%2F3600%2Fhost%2Fff7fb1b87c4d8d21cc8f0855a8a0529fd8504ada73fa2562fedcf1d531398619"
+            },
+            {
+                "video_text": "很小的一个就是一个小小的孩子而已",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A39Z%2F3600%2Fhost%2F8369e5145f37b592025a67cb78be74b5dbbba2d5f9619dc2aabb2f7f5c258eb3"
+            },
+            {
+                "video_text": "啊，当时还没有什么太多的感觉",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A41Z%2F3600%2Fhost%2F3eeb51abe98de707da46c86fcba1a4b843c4360ea28709e27e5ea85bdba28cad"
+            },
+            {
+                "video_text": "可是慢慢的在这3个月的时间内啊，天天陪着他一起啊，看着他一天一天的变化，就感觉，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_3.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A46Z%2F3600%2Fhost%2Fa21a8bb82e90df040efcaa38d657f6a56bbb6f4a1b242d6ae0297d5556495e5f"
+            },
+            {
+                "video_text": "他好像是给我们的一个礼物一样吧",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_4.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A49Z%2F3600%2Fhost%2Fea6bed7841ddad8f07535b46e530fd6f0f91ff048b32cf540b8c8b7ab74036cb"
+            },
+            {
+                "video_text": "就是看着他就内心充满了幸福的感觉啊。比如说下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_5.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A55Z%2F3600%2Fhost%2Fb482092eaf1ec8f504b15c1ab367bb24f234fe48dd2fd13de81e81b4813c8bc3"
+            },
+            {
+                "video_text": "都就很有目标感",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_6.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A56%3A57Z%2F3600%2Fhost%2F7f103ca77cce6ee8cfc2427d0b275669f31bc3966086c9127e3fbf78617cf32c"
+            },
+            {
+                "video_text": "反正他的到来还是让我们都感到了非常的幸福和开心啊，就是一个上天的礼物一样，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_7.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A02Z%2F3600%2Fhost%2Fc86f4a292aa9103aaead834bf49eb19d097fcab5d512e06549e5173399f76ceb"
+            },
+            {
+                "video_text": "就感觉在没有宝宝之前，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_8.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A04Z%2F3600%2Fhost%2Fccb5a55b78bfc5e98fccb9cfd531f251a7238370bac5e9b4dd0e6d17f9840431"
+            },
+            {
+                "video_text": "就自己的人生呢好像就，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_9.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A07Z%2F3600%2Fhost%2F1dcd3f52d7426039d2320453ae2acb7df566e92a998d4ca22f0be33f61f1b2ac"
+            },
+            {
+                "video_text": "就是为自己的一些，比如说自己的一些理想啊，一些爱好啊，在努力一样啊",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_10.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A11Z%2F3600%2Fhost%2Fad3bf7d601b9ea1bc1e44663a98c22ff254df60542fd48ae86c119c9f29a1834"
+            },
+            {
+                "video_text": "可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_11.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A15Z%2F3600%2Fhost%2Fdd296261c734308755c85d519ddab245916c06a32960215bfef5aab6cc908565"
+            },
+            {
+                "video_text": "啊，每天就想着哎回家看一下宝宝，看一下他今天的变化，感觉自己的这个努力有了一个更加明确的目标一样啊，就想着哎这个小孩啊他来到我们这个家里面，你想着如何去抚养他，如何去培养他，希望他以后什么成为什么样的一个人啊，就感觉自己的努力更有目标感一样啊，更更有方向一些",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_12.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A25Z%2F3600%2Fhost%2Ffc6e5ff8d9b57f215a59423e641323c3d07f2290897e2ebe19b532179d72721c"
+            },
+            {
+                "video_text": "我觉得肯定是幸福吧。虽然他有时候也很呃哭哭闹闹啊，有时候哄他睡觉也很麻烦。可是当他熟睡的时候，你看着他啊，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_13.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A30Z%2F3600%2Fhost%2F6023c78ee061318aeff62a4994d88fa8cf968e7022ad5100e0154d7cf8b4681c"
+            },
+            {
+                "video_text": "觉得一切的这个，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_14.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A33Z%2F3600%2Fhost%2Fbc57fdef2220bbf49b583b11db3e9ac61b59b24c3bcc66bb0a5639d793d633c2"
+            },
+            {
+                "video_text": "辛苦啊，也就没有什么事情啊，也没有什么大不了",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_15.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A36Z%2F3600%2Fhost%2F667a22f297034db1013b22a587f53846af4fbfb3f7895af2766fc86f0e95af36"
+            },
+            {
+                "video_text": "而且看着，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_16.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A38Z%2F3600%2Fhost%2Fffc0691dc1427fc2cf6e6447ffadccf8a48284e4809131cd5e6a37bfd0e7f266"
+            },
+            {
+                "video_text": "全家上下啊，无论是他的妈妈啊，还有他的爷爷奶奶，外公外婆啊",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_17.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A42Z%2F3600%2Fhost%2Ff627aafee2df85897c0a968835e7e2d41842771a907c32a04a71d25f334ce13c"
+            },
+            {
+                "video_text": "大家在一起，",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_18.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A45Z%2F3600%2Fhost%2Fd178820517e13d8d92c365854c87c370d816932354ed5fd46279db0f495cd724"
+            },
+            {
+                "video_text": "为了这个嗯小宝宝的到来啊，都发自内心的一个",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_19.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A48Z%2F3600%2Fhost%2F12c009f87e945fcc34290153e5f0b8d6dc7e890afad8095e9eccf183810df18b"
+            },
+            {
+                "video_text": "感动和幸福。所以说我觉得这个宝宝的到来给我们最大的还是一个幸福的感觉啊",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_20.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A52Z%2F3600%2Fhost%2Fed293f2c8cb753d09b132f39922ccee4eb94de986dcb47af8d5b6b5b9319d235"
+            },
+            {
+                "video_text": "嗯我觉得最开始啊就是。",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_21.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A57%3A55Z%2F3600%2Fhost%2F71e076d555746f32a3672087669825cb312c51d3cc107affc74f83476ace8417"
+            },
+            {
+                "video_text": "他可能最开始他这个嗯发育啊还不是非常的健全啊，所以他只会哭啊闹啊这种或者是就是安安心心的睡觉。现在他稍微大一点了之后啊，他的这个身体方面发育的就更好嘛。他偶尔哈会在睡觉的时候，他那种做做美梦一样傻笑一下。就是你旁边突然看到了他会心的一笑，你就感觉哇这个小朋友好可爱，好可爱",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_22.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A58%3A05Z%2F3600%2Fhost%2F12c1ee078ec715b0b3f9302d51de9da7e05e6ef79ed4caf59e7a271b7448c885"
+            },
+            {
+                "video_text": "我觉得是这样的一个瞬间，他突然笑的一个瞬间。虽然他现在的笑容可能只是那种不自觉的笑容吧。但是我们看到的时候就觉得嗯他好像是在对你笑一样。就这个时候看上看上去就非常的可爱心里面非常的高兴。",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_23.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A58%3A11Z%2F3600%2Fhost%2F84899a9530eae553b79917234b6e9b0f14d133c78e32b576643dde9c98555fb8"
+            },
+            {
+                "video_text": "呃，我觉得肯定都是满分啊。我觉得宝宝他到我们这个家里面来之后，我觉得还是非常的让我们省心。他也没有什么呃出现什么不舒服的地方啊，他就每天开开心心干饭，然后茁壮成长。当然这个期间肯定也非常的辛苦自己的老婆啊。因为有这段时间，我可能还要上班之类的。就家里面主要是他负责嘛啊有时候我的耐心也没有那么好像小孩哭闹的时候，我可能一下哄不下来啊，我可能就。",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_24.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A58%3A23Z%2F3600%2Fhost%2F698f645ea13f20b86579f53f306af4fb6d601275a68e6294b4ee544903a46f25"
+            },
+            {
+                "video_text": "就感觉很很无奈。但是呢我媳妇儿她就非常的有耐心，慢慢的呃安抚宝宝啊，甚至有时候深更半夜",
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_original_25.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T07%3A58%3A28Z%2F3600%2Fhost%2F2058cc2da5b572ee0b58f4e91d172372e14739eb7029a02d7a67eb63bb9dee35"
+            }
+        ],
+        "processing_elapsed_ms": 549521,
+        "progress_percent": 100,
+        "queue_elapsed_ms": 2,
+        "segments": [
+            {
+                "original_video": [
+                    {
+                        "idx": [
+                            4,
+                            5,
+                            6
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg0_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A00%3A39Z%2F3600%2Fhost%2F7df1af6b81b6272cce57282dc942d62d11cc3a84b530f3311d686e8c7dbe7259",
+                        "text": "他好像是给我们的一个礼物一样吧 就是看着他就内心充满了幸福的感觉啊。比如说下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出， 都就很有目标感"
+                    },
+                    {
+                        "idx": [
+                            0,
+                            1,
+                            2,
+                            4
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg0_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A00%3A56Z%2F3600%2Fhost%2F77a4a379a3283f8a2663450622c387590ce5722ba75a8d3e8d030ceeb3e162db",
+                        "text": "就是刚开始他出生的时候就感觉就是一个 很小的一个就是一个小小的孩子而已 啊，当时还没有什么太多的感觉 他好像是给我们的一个礼物一样吧"
+                    },
+                    {
+                        "idx": [
+                            8,
+                            9,
+                            10,
+                            11
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg0_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A01%3A13Z%2F3600%2Fhost%2F3a65ece4e94010ae175196f8d2c6d2d60242889b9f4e50a92205a6ad44693434",
+                        "text": "就感觉在没有宝宝之前， 就自己的人生呢好像就， 就是为自己的一些，比如说自己的一些理想啊，一些爱好啊，在努力一样啊 可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。"
+                    }
+                ],
+                "sub_segments": [
+                    {
+                        "end": 1880,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg0_sub0.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A01%3A16Z%2F3600%2Fhost%2F35774b83a0bc916545c5d25e1c80a5aa8f81b25764b3db6fb84ca78ab51af6bc",
+                        "start": 0,
+                        "voice_only": true
+                    },
+                    {
+                        "end": 17080,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg0_sub1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A01%3A21Z%2F3600%2Fhost%2F1bb58082cd2ef2a82f50e520bba21ba90ddcba6ddcfda7c2cca0e9d94b9c5887",
+                        "start": 1880,
+                        "voice_only": false
+                    }
+                ]
+            },
+            {
+                "original_video": [
+                    {
+                        "idx": [
+                            11,
+                            13,
+                            14,
+                            15
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg1_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A01%3A42Z%2F3600%2Fhost%2Fd413ed22e4ee3f295d34a4f4d66146aec84ec939198d90bd62f1145d05dd9376",
+                        "text": "可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。 我觉得肯定是幸福吧。虽然他有时候也很呃哭哭闹闹啊，有时候哄他睡觉也很麻烦。可是当他熟睡的时候，你看着他啊， 觉得一切的这个， 辛苦啊，也就没有什么事情啊，也没有什么大不了"
+                    },
+                    {
+                        "idx": [
+                            11,
+                            23
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg1_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A01%3A59Z%2F3600%2Fhost%2F30c587adb95a25d7c0f79d524817b46f21dfe27b3b7abc8fed9497a03dbf2409",
+                        "text": "可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。 我觉得是这样的一个瞬间，他突然笑的一个瞬间。虽然他现在的笑容可能只是那种不自觉的笑容吧。但是我们看到的时候就觉得嗯他好像是在对你笑一样。就这个时候看上看上去就非常的可爱心里面非常的高兴。"
+                    },
+                    {
+                        "idx": [
+                            17,
+                            18,
+                            19,
+                            20
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg1_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A02%3A18Z%2F3600%2Fhost%2Fa3aa62a7e9d55c80b6e14b0e2be93e29ca46b44f2eca5da6ed6e95b844e06a57",
+                        "text": "全家上下啊，无论是他的妈妈啊，还有他的爷爷奶奶，外公外婆啊 大家在一起， 为了这个嗯小宝宝的到来啊，都发自内心的一个 感动和幸福。所以说我觉得这个宝宝的到来给我们最大的还是一个幸福的感觉啊"
+                    }
+                ],
+                "sub_segments": [
+                    {
+                        "end": 16560,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg1_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A02%3A25Z%2F3600%2Fhost%2F88a122c7225d353c4ffb4ee73b4fd3a9e8bb596f47a68d89497735306e4a5090",
+                        "start": 0,
+                        "voice_only": false
+                    },
+                    {
+                        "end": 22720,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/6f0172f8-36bf-4328-b692-a8ef9e1c36d8_seg1_sub1.wav?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-10-26T08%3A02%3A26Z%2F3600%2Fhost%2F5b2478e3323b15bee0851f0a57a05acd925942437e901e069acb70e9c137cb4e",
+                        "start": 16560,
+                        "voice_only": true
+                    }
+                ]
+            }
+        ],
+        "status": "completed",
+        "task_id": "6f0172f8-36bf-4328-b692-a8ef9e1c36d8",
+        "transcript": "就是刚开始他出生的时候就感觉就是一个 很小的一个就是一个小小的孩子而已 啊，当时还没有什么太多的感觉 可是慢慢的在这3个月的时间内啊，天天陪着他一起啊，看着他一天一天的变化，就感觉， 他好像是给我们的一个礼物一样吧 就是看着他就内心充满了幸福的感觉啊。比如说下班回家看着他他突然对你笑一下，就感觉好像你这段时间的付出， 都就很有目标感 反正他的到来还是让我们都感到了非常的幸福和开心啊，就是一个上天的礼物一样， 就感觉在没有宝宝之前， 就自己的人生呢好像就， 就是为自己的一些，比如说自己的一些理想啊，一些爱好啊，在努力一样啊 可是有了宝宝之后，你会发现，好像你的心中嗯有了牵挂。 啊，每天就想着哎回家看一下宝宝，看一下他今天的变化，感觉自己的这个努力有了一个更加明确的目标一样啊，就想着哎这个小孩啊他来到我们这个家里面，你想着如何去抚养他，如何去培养他，希望他以后什么成为什么样的一个人啊，就感觉自己的努力更有目标感一样啊，更更有方向一些 我觉得肯定是幸福吧。虽然他有时候也很呃哭哭闹闹啊，有时候哄他睡觉也很麻烦。可是当他熟睡的时候，你看着他啊， 觉得一切的这个， 辛苦啊，也就没有什么事情啊，也没有什么大不了 而且看着， 全家上下啊，无论是他的妈妈啊，还有他的爷爷奶奶，外公外婆啊 大家在一起， 为了这个嗯小宝宝的到来啊，都发自内心的一个 感动和幸福。所以说我觉得这个宝宝的到来给我们最大的还是一个幸福的感觉啊 嗯我觉得最开始啊就是。 他可能最开始他这个嗯发育啊还不是非常的健全啊，所以他只会哭啊闹啊这种或者是就是安安心心的睡觉。现在他稍微大一点了之后啊，他的这个身体方面发育的就更好嘛。他偶尔哈会在睡觉的时候，他那种做做美梦一样傻笑一下。就是你旁边突然看到了他会心的一笑，你就感觉哇这个小朋友好可爱，好可爱 我觉得是这样的一个瞬间，他突然笑的一个瞬间。虽然他现在的笑容可能只是那种不自觉的笑容吧。但是我们看到的时候就觉得嗯他好像是在对你笑一样。就这个时候看上看上去就非常的可爱心里面非常的高兴。 呃，我觉得肯定都是满分啊。我觉得宝宝他到我们这个家里面来之后，我觉得还是非常的让我们省心。他也没有什么呃出现什么不舒服的地方啊，他就每天开开心心干饭，然后茁壮成长。当然这个期间肯定也非常的辛苦自己的老婆啊。因为有这段时间，我可能还要上班之类的。就家里面主要是他负责嘛啊有时候我的耐心也没有那么好像小孩哭闹的时候，我可能一下哄不下来啊，我可能就。 就感觉很很无奈。但是呢我媳妇儿她就非常的有耐心，慢慢的呃安抚宝宝啊，甚至有时候深更半夜"
+    }
 }

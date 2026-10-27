@@ -23,7 +23,8 @@ test('narration timeline stays empty until the API plan arrives, even with XML r
   ] } });
   const timeline = runInNewContext(
     descriptor.scriptSetup.content.slice(declaration.init.start, declaration.init.end),
-    { computed, narrationScenePlan, projectAudioTracks, getAudioFileName: (path) => path },
+    { computed, narrationScenePlan, projectAudioTracks, activeTemplateLocalInfo: ref(null),
+      hasSpecialMediaAsset: () => false, getAudioFileName: (path) => path },
   );
 
   assert.equal(timeline.value.length, 0);

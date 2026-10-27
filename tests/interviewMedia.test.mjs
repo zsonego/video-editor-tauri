@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { computed, reactive, ref } from 'vue';
+import { compileScript, parse } from 'vue/compiler-sfc';
+import { buildInterviewMediaPatch, getInterviewNarrationClips, hasSpecialMediaAsset } from '../src/utils/interviewMedia.js';
+import { parseProjectAudioTracks } from '../src/utils/projectAudio.js';
+
+const require = createRequire(import.meta.url);
+const { JSDOM } = createRequire(require.resolve('fabric/node'))('jsdom');
+const DOMParser = new JSDOM('').window.DOMParser;
+const xml = `<template id="test"><tracks><track id="recording" volumn="75">
+<clip id="a1" starttime="79520" endtime="81400" volumn="30"><narration>第一条旁白</narration><filepath /></clip>
+<clip id="a2" starttime="145440" endtime="151600" volumn="40"><filepath /></clip>
+</track></tracks><media-asset id="same" name="普通"><default-asset><asset id="ordinary" filepath="/ordinary.mp4" /></default-asset></media-asset>
+<media-asset special="true" id="same" name="采访">
+<segments duration="17080" offset="79520"><subSegments asset-id="a1" start="0" end="1880" voiceOnly="true" /><subSegments asset-id="v1" start="1880" end="17080" voiceOnly="false" /></segments>
+<segments duration="22720" offset="128880"><subSegments asset-id="v2" start="0" end="16560" voiceOnly="false" /><subSegments asset-id="a2" start="16560" end="22720" voiceOnly="true" /></segments>
+<default-asset><asset id="v1" filepath="" /><asset id="v2" filepath="" /></default-asset></media-asset></template>`;
+const response = { code: 0, data: { status: 'completed', segments: [
+  { sub_segments: [{ start: 0, end: 1880, voice_only: true, media_url: 'https://media.example.test/a1.wav?a=1&b=2' },
+    { start: 1880, end: 17080, voice_only: false, media_url: 'https://media.example.test/v1.mp4?a=1&b=2' }] },
+  { sub_segments: [{ start: 0, end: 16560, voice_only: false, media_url: 'https://media.example.test/v2.mp4' },
+    { start: 16560, end: 22720, voice_only: true, media_url: 'https://media.example.test/a2.wav' }] },
+] } };
+const filledXml = xml.replace('<filepath />', '<filepath>https://media.example.test/a1.wav?a=1&amp;b=2</filepath>')
+  .replace('<filepath />', '<filepath>https://media.example.test/a2.wav</filepath>')
+  .replace('id="v1" filepath=""', 'id="v1" filepath="https://media.example.test/v1.mp4?a=1&amp;b=2"')
+  .replace('id="v2" filepath=""', 'id="v2" filepath="https://media.example.test/v2.mp4"');
+const localXml = filledXml.replace('https://media.example.test/v1.mp4?a=1&amp;b=2', '/project/666/media/v1.mp4')
+  .replace('https://media.example.test/v2.mp4', '/project/666/media/v2.mp4')
+  .replace('https://media.example.test/a1.wav?a=1&amp;b=2', '/project/666/media/a1.wav')
+  .replace('https://media.example.test/a2.wav', '/project/666/media/a2.wav');
+
+test('completed sub_segments map to XML asset IDs in the selected special group, not candidate videos', () => {
+  const patch = buildInterviewMediaPatch(xml, 'same', response, DOMParser);
+  assert.equal(patch.mediaAssetId, 'same');
+  assert.deepEqual(patch.updates.map(({ assetId, voiceOnly, start, end }) => ({ assetId, voiceOnly, start, end })), [
+    { assetId: 'a1', voiceOnly: true, start: 0, end: 1880 },
+    { assetId: 'v1', voiceOnly: false, start: 1880, end: 17080 },
+    { assetId: 'v2', voiceOnly: false, start: 0, end: 16560 },
+    { assetId: 'a2', voiceOnly: true, start: 16560, end: 22720 },
+  ]);
+  assert.equal(patch.updates[0].mediaUrl, response.data.segments[0].sub_segments[0].media_url);
+  assert.equal(patch.updates[3].segmentIndex, 1);
+  assert.equal(patch.updates[3].subSegmentIndex, 1);
+});
+
+test('invalid, incomplete and mismatched results fail before a project write can be made', () => {
+  for (const mutate of [
+    (value) => { value.code = 500; },
+    (value) => { value.data.status = 'processing'; },
+    (value) => { value.data.segments.pop(); },
+    (value) => { value.data.segments[0].sub_segments.pop(); },
+    (value) => { value.data.segments[0].sub_segments[0].voice_only = false; },
+    (value) => { value.data.segments[1].sub_segments[1].start = 145440; },
+    (value) => { value.data.segments[0].sub_segments[0].media_url = 'file:///outside.wav'; },
+    (value) => { value.data.segments[0].sub_segments[0].media_url = ''; },
+  ]) {
+    const value = structuredClone(response);
+    mutate(value);
+    assert.throws(() => buildInterviewMediaPatch(xml, 'same', value, DOMParser));
+  }
+  assert.throws(() => buildInterviewMediaPatch(xml.replace('asset-id="a1"', ''), 'same', response, DOMParser));
+  assert.throws(() => buildInterviewMediaPatch(xml.replace(' start="0"', ''), 'same', response, DOMParser));
+  assert.throws(() => buildInterviewMediaPatch(xml, 'missing', response, DOMParser));
+});
+
+test('only filled special XML audio clips appear with their existing absolute times, IDs and volumes', () => {
+  assert.equal(hasSpecialMediaAsset(xml, DOMParser), true);
+  assert.deepEqual(getInterviewNarrationClips(parseProjectAudioTracks(xml, DOMParser).recording), []);
+  const clips = getInterviewNarrationClips(parseProjectAudioTracks(filledXml, DOMParser).recording);
+  assert.deepEqual(clips.map(({ id, startTimeMs, endTimeMs, volume }) => ({ id, startTimeMs, endTimeMs, volume })), [
+    { id: 'narration-clip-0', startTimeMs: 79520, endTimeMs: 81400, volume: 30 },
+    { id: 'narration-clip-1', startTimeMs: 145440, endTimeMs: 151600, volume: 40 },
+  ]);
+  assert.equal(clips[0].options[0].audioText, '第一条旁白');
+  assert.equal(clips[0].options[0].audioUrl, 'https://media.example.test/a1.wav?a=1&b=2');
+  assert.equal(getInterviewNarrationClips(parseProjectAudioTracks(localXml, DOMParser).recording)[0].options[0].audioUrl, '/project/666/media/a1.wav');
+});
+
+const source = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
+const { descriptor } = parse(source);
+const script = compileScript(descriptor, { id: 'interview-media-test' });
+const functionCode = (name) => {
+  const node = script.scriptSetupAst.find((item) => item.type === 'FunctionDeclaration' && item.id.name === name);
+  assert.ok(node, name);
+  return descriptor.scriptSetup.content.slice(node.start, node.end);
+};
+const bindingCode = (name) => {
+  const node = script.scriptSetupAst.filter((item) => item.type === 'VariableDeclaration')
+    .flatMap((item) => item.declarations).find((item) => item.id.name === name);
+  return descriptor.scriptSetup.content.slice(node.init.start, node.init.end);
+};
+
+function workspace({ content = xml, invoke = async () => filledXml, flush = async () => {} } = {}) {
+  const state = reactive({ 'test-0-普通': { videos: [{ id: 'normal-video', source: 'normal-source' }], imported: false } });
+  const ordinary = state['test-0-普通'].videos[0];
+  const writes = [];
+  const errors = [];
+  const activeTemplateLocalInfo = ref({ xmlContent: content });
+  const activeTemplateSegments = ref([]);
+  const activeProjectDir = ref('/project/666');
+  const activeBackendProjectId = ref('666');
+  const selectedVideoKey = ref('');
+  const selectedVideoSource = ref('');
+  const selectedVideoOnlineOnly = ref(false);
+  const selectedVideoDownloadLoading = ref(false);
+  const context = {
+    DOMParser, computed, activeProjectDir, activeBackendProjectId, activeTemplateLocalInfo, activeTemplateSegments,
+    activeTemplateName: ref('test'), visibleSegments: computed(() => activeTemplateSegments.value),
+    selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading,
+    selectedStyleName: ref('采访'), segmentImportState: state,
+    projectAudioTracks: computed(() => parseProjectAudioTracks(activeTemplateLocalInfo.value.xmlContent, DOMParser)),
+    narrationScenePlan: ref(null), projectAudioPreparing: ref(false),
+    hasSpecialMediaAsset: (value) => hasSpecialMediaAsset(value, DOMParser),
+    buildInterviewMediaPatch: (value, id, result) => buildInterviewMediaPatch(value, id, result, DOMParser),
+    getInterviewNarrationClips,
+    projectAudioWriter: { flush },
+    invoke: async (command, args) => { writes.push({ command, args }); return invoke(command, args); },
+    applyActiveProjectTemplateXml: (value) => { activeTemplateLocalInfo.value = { xmlContent: value }; },
+    hydrateProjectAudioVolumes() {},
+    getSegmentImportState: (id) => state[id] || { videos: [] },
+    isProjectImportedVideo: () => false,
+    formatMaterialDurationRange: () => '--',
+    findTemplateAreaDurationSeconds: () => 15.2,
+    formatTimelineTick: (value) => String(value),
+    resolveTemplateAssetPath: (path) => path,
+    convertFileSrc: (path) => `asset://${path}`,
+    systemMessage: { error: (message) => errors.push(message) },
+    selectVideoForTimeline: (video) => {
+      selectedVideoKey.value = video.id;
+      selectedVideoSource.value = video.source;
+      selectedVideoOnlineOnly.value = video.onlineOnly;
+    },
+  };
+  const functions = [
+    'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
+    'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'applyInterviewVideoResult',
+    'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia',
+    'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
+    'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue',
+  ].map(functionCode).join('\n');
+  const bindings = runInNewContext(`
+    ${functions}
+    const importSegments = ${bindingCode('importSegments')};
+    const narrationTimelineClips = ${bindingCode('narrationTimelineClips')};
+    activeTemplateSegments.value = parseTemplateSegments(activeTemplateLocalInfo.value.xmlContent);
+    ({ initializeDefaultTemplateAssets, applyInterviewVideoResult, downloadSelectedOnlineVideo,
+      prepareCurrentProjectMedia, narrationTimelineClips, importSegments, findTemplateVideoByKey });
+  `, context);
+  return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectDir,
+    selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading };
+}
+
+test('completed results save to the captured project and immediately expose interview audio and online videos', async () => {
+  const h = workspace();
+  await h.initializeDefaultTemplateAssets();
+  assert.equal(h.importSegments.value[1].videos.length, 0);
+  assert.equal(h.narrationTimelineClips.value.length, 0);
+  await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
+  assert.equal(h.writes[0].command, 'update_project_interview_media');
+  assert.equal(h.writes[0].args.projectDir, '/project/666');
+  assert.equal(h.writes[0].args.patch.updates.length, 4);
+  assert.equal(h.importSegments.value[0].videos[0], h.ordinary);
+  const videos = h.importSegments.value[1].videos;
+  assert.equal(videos.length, 2);
+  assert.equal(videos[0].source, response.data.segments[0].sub_segments[1].media_url);
+  assert.equal(videos[0].onlineOnly, true);
+  assert.equal(videos[0].localPath, '');
+  assert.equal(videos[0].remoteObjectPath, '');
+  assert.equal(videos[0].generatedInterview, true);
+  assert.equal(h.narrationTimelineClips.value.length, 2);
+});
+
+test('reopening a filled interview project restores its audio and video without a new status request', async () => {
+  const h = workspace({ content: filledXml });
+  await h.initializeDefaultTemplateAssets();
+  assert.equal(h.importSegments.value[1].videos.length, 2);
+  assert.equal(h.narrationTimelineClips.value.length, 2);
+  assert.equal(h.writes.length, 0);
+});
+
+test('the existing download action localizes an interview video in this project, never the template bucket', async () => {
+  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  await h.initializeDefaultTemplateAssets();
+  h.selectedVideoKey.value = 'interview-v1';
+  h.selectedVideoSource.value = response.data.segments[0].sub_segments[1].media_url;
+  h.selectedVideoOnlineOnly.value = true;
+  await h.downloadSelectedOnlineVideo();
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].command, 'download_project_interview_video');
+  assert.equal(h.writes[0].args.projectDir, '/project/666');
+  assert.equal(h.writes[0].args.assetId, 'v1');
+  assert.equal(h.selectedVideoSource.value, 'asset:///project/666/media/v1.mp4');
+  assert.equal(h.selectedVideoOnlineOnly.value, false);
+  assert.equal(h.selectedVideoDownloadLoading.value, false);
+});
+
+test('preview/export media preparation waits for downloads and refreshes online audio and video paths together', async () => {
+  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  await h.initializeDefaultTemplateAssets();
+  await h.prepareCurrentProjectMedia();
+  assert.equal(h.writes[0].command, 'prepare_project_audio');
+  assert.equal(h.importSegments.value[1].videos[0].localPath, '/project/666/media/v1.mp4');
+  assert.equal(h.narrationTimelineClips.value[0].options[0].audioUrl, '/project/666/media/a1.wav');
+});
+
+test('failed media downloads leave online sources intact, restore the button and stop composition preparation', async () => {
+  const h = workspace({ content: filledXml, invoke: async () => { throw new Error('download failed'); } });
+  await h.initializeDefaultTemplateAssets();
+  h.selectedVideoKey.value = 'interview-v1';
+  await h.downloadSelectedOnlineVideo();
+  assert.deepEqual(h.errors, ['download failed']);
+  assert.equal(h.selectedVideoDownloadLoading.value, false);
+  assert.equal(h.importSegments.value[1].videos[0].onlineOnly, true);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, filledXml);
+  await assert.rejects(h.prepareCurrentProjectMedia(), /download failed/);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, filledXml);
+});
+
+test('online interview assets use the existing locked attribute panel', () => {
+  const online = ref(true);
+  const locked = runInNewContext(bindingCode('selectedVideoPropertiesLocked'), {
+    computed, selectedVideoOnlineOnly: online,
+    activeProjectHasPaid: ref(false), selectedVideoGeneratePath: ref(''),
+  });
+  assert.equal(locked.value, true);
+  online.value = false;
+  assert.equal(locked.value, false);
+});
+
+test('leaving during result persistence cannot apply XML or videos to a different project', async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const h = workspace({ flush: () => pending });
+  const task = h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {
+    if (h.activeProjectDir.value !== '/project/666') throw new Error('project changed');
+  });
+  h.activeProjectDir.value = '/project/777';
+  finish();
+  await assert.rejects(task, /project changed/);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, xml);
+});
+
+test('online interview videos play directly while ordinary template videos keep their refresh behavior', async () => {
+  const transformer = parse(readFileSync(new URL('../src/components/VideoTransformer.vue', import.meta.url), 'utf8')).descriptor;
+  const transformerScript = compileScript(transformer, { id: 'interview-player-test' });
+  const play = transformerScript.scriptSetupAst.find((node) => node.type === 'FunctionDeclaration' && node.id.name === 'play');
+  const playCode = transformer.scriptSetup.content.slice(play.start, play.end);
+  for (const sourceRefreshable of [false, true]) {
+    let plays = 0;
+    const emitted = [];
+    const run = runInNewContext(`${playCode}\nplay`, {
+      props: { onlineSource: true, sourceRefreshable, sourceExpiresAt: 0 },
+      videoElement: { play: async () => { plays += 1; } },
+      isReady: ref(true), ONLINE_SOURCE_REFRESH_MARGIN_MS: 60000,
+      emit: (name) => emitted.push(name),
+    });
+    assert.equal(await run(), !sourceRefreshable);
+    assert.equal(plays, sourceRefreshable ? 0 : 1);
+    assert.deepEqual(emitted, sourceRefreshable ? ['source-refresh-request'] : []);
+  }
+});

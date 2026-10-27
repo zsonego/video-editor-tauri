@@ -6,6 +6,12 @@ import { runInNewContext } from 'node:vm';
 import { compile, computed, createSSRApp, h, reactive, ref } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { compileScript, parse } from 'vue/compiler-sfc';
+import {
+  assertNarrationVideoResponse,
+  parseSpecialVideoSegments,
+  pollNarrationVideoStatus,
+  throwIfNarrationVideoAborted,
+} from '../src/utils/narrationVideo.js';
 
 const source = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
@@ -21,43 +27,87 @@ const functionSource = (name) => {
   assert.ok(node, `missing component function: ${name}`);
   return code.slice(node.start, node.end);
 };
-const functions = ['isSpecialMediaAssetUploading', 'uploadSpecialMediaAsset', 'requestOneClickImport'].map(functionSource).join('\n');
+const functions = ['isSpecialMediaAssetUploading', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
 const parsers = runInNewContext(`
   ${['parseMediaAssetElement', 'parseTemplateSegments', 'parseTemplateSegmentsFromText', 'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue'].map(functionSource).join('\n')}
   ({ parseTemplateSegments, parseTemplateSegmentsFromText });
 `, { DOMParser, formatMaterialDurationRange: () => '--' });
 
-function harness({ picker = async () => '/tmp/test-video.mp4', upload = async () => ({}) } = {}) {
+const returnedUrl = 'https://bos.example.test/download.mp4';
+const completedResult = { result: 0, description: 'ok', data: { status: 'completed', task_id: 'video-task', segments: [] } };
+const interviewXml = `<xmeml><template>
+  <media-asset id="xml-interview" name="普通分类" />
+  <media-asset special="true" id="xml-interview" name="店内采访">
+    <segments duration="10000" prompt="第一个问题"><subSegments start="0" end="10000" voiceOnly="true" /></segments>
+    <segments duration="10000" prompt="第二个问题"><subSegments start="10000" end="20000" voiceOnly="false" /></segments>
+  </media-asset>
+</template></xmeml>`;
+function harness({
+  picker = async () => '/tmp/test-video.mp4',
+  upload = async () => ({}),
+  download = async () => ({ code: 0, data: { url: returnedUrl, expiration: '2026-10-26T18:04:11+08:00' } }),
+  submit = async () => ({ code: 0, data: { taskId: 'video-task' } }),
+  status = async () => completedResult,
+  applyResult = async () => {},
+  xml = interviewXml,
+  projectId = 'test-project',
+} = {}) {
   let pickCount = 0;
   let uploadCount = 0;
   const errors = [];
   const normalImports = [];
+  const downloadPaths = [];
+  const logs = [];
+  const submissions = [];
+  const statusCalls = [];
+  const appliedResults = [];
   const activeProjectReadOnly = ref(false);
   const context = {
     reactive,
+    AbortController,
+    assertNarrationVideoResponse,
+    throwIfNarrationVideoAborted,
+    parseSpecialVideoSegments: (content, id) => parseSpecialVideoSegments(content, id, DOMParser),
+    pollNarrationVideoStatus: (id, options) => pollNarrationVideoStatus(id, { ...options, wait: async () => {} }),
     activeProjectReadOnly,
-    activeBackendProjectId: ref('test-project'),
+    activeBackendProjectId: ref(projectId),
+    activeProjectDir: ref(`/project/${projectId}`),
+    activeTemplateLocalInfo: ref({ xmlContent: xml }),
     pickMp4VideoPath: async () => { pickCount += 1; return picker(); },
     getStoredUploadBucket: () => 'test-video',
     getStoredTenantId: () => 'test-tenant',
     getUploadCredential: async () => ({}),
     normalizeBosUploadCredential: () => ({
-      bucket: 'test-video', objectKeyPrefix: 'test-tenant/test-project/tmp/',
+      bucket: 'test-video', objectKeyPrefix: `test-tenant/${projectId}/tmp/`,
       endpoint: 'https://bos.example.test', accessKeyId: 'test-ak',
       secretAccessKey: 'test-sk', sessionToken: 'test-token',
     }),
     createRandomBosVideoFileName: () => 'test.mp4',
     uploadLocalMp4ToBos: async (options) => { uploadCount += 1; return upload(options); },
+    encodeBase64Url: (value) => Buffer.from(value, 'utf8').toString('base64url'),
+    getBosDownloadUrl: async (path) => { downloadPaths.push(path); return download(path); },
+    submitNarrationVideo: async (data, options) => {
+      submissions.push(JSON.parse(JSON.stringify(data)));
+      return submit(data, options);
+    },
+    getNarrationVideoStatus: async (id, options) => { statusCalls.push(id); return status(id, options); },
+    applyInterviewVideoResult: async (...args) => {
+      args[4]();
+      appliedResults.push(args.slice(0, 4));
+      await applyResult(...args);
+    },
     requestOneClickImportTarget: (target) => normalImports.push(target),
     systemMessage: { error: (message) => errors.push(message) },
-    console: { log() {}, error() {} },
+    console: { log: (...args) => logs.push(args), error() {} },
   };
   const bindings = runInNewContext(`
     const specialMediaAssetUploadIds = ${code.slice(state.init.start, state.init.end)};
+    const specialMediaAssetControllers = new Map();
     ${functions}
-    ({ specialMediaAssetUploadIds, isSpecialMediaAssetUploading, uploadSpecialMediaAsset, requestOneClickImport });
+    ({ specialMediaAssetUploadIds, isSpecialMediaAssetUploading, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport });
   `, context);
-  return { ...bindings, activeProjectReadOnly, errors, normalImports,
+  return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, logs, submissions, statusCalls, appliedResults,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -95,13 +145,14 @@ test('upload button is disabled and spinning until upload settles; duplicate cli
   const task = bindings.uploadSpecialMediaAsset(segment);
   await entered;
   assert.equal(busy.value, true);
+  assert.equal(bindings.downloadPaths.length, 0);
   assert.equal(bindings.isSpecialMediaAssetUploading({ ...segment, id: 'other' }), false);
   const uploading = await buttonHtml(bindings);
   assert.match(uploading, /<button[^>]*\sdisabled(?:[\s>])/);
   assert.match(uploading, /aria-busy="true"/);
   assert.match(uploading, /start-editing-spinner/);
   assert.match(uploading, /data-icon="progress_activity"/);
-  assert.match(uploading, /上传中…/);
+  assert.match(uploading, /处理中…/);
 
   await bindings.uploadSpecialMediaAsset(segment);
   assert.equal(bindings.pickCount, 1);
@@ -109,6 +160,10 @@ test('upload button is disabled and spinning until upload settles; duplicate cli
   finish({});
   await task;
   assert.equal(busy.value, false);
+  assert.deepEqual(bindings.downloadPaths, [
+    Buffer.from('test-video/test-tenant/test-project/tmp/test.mp4', 'utf8').toString('base64url'),
+  ]);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
   const idle = await buttonHtml(bindings);
   assert.doesNotMatch(idle, /<button[^>]*\sdisabled(?:[\s>])/);
   assert.doesNotMatch(idle, /start-editing-spinner/);
@@ -120,14 +175,191 @@ test('cancelled file selection and failed uploads always restore the button', as
   await cancelled.uploadSpecialMediaAsset(segment);
   assert.equal(cancelled.isSpecialMediaAssetUploading(segment), false);
   assert.equal(cancelled.uploadCount, 0);
+  assert.equal(cancelled.downloadPaths.length, 0);
   assert.equal(cancelled.errors.length, 0);
 
   const failed = harness({ upload: async () => { throw new Error('upload failed'); } });
   await failed.uploadSpecialMediaAsset(segment);
   assert.equal(failed.isSpecialMediaAssetUploading(segment), false);
   assert.deepEqual(failed.errors, ['upload failed']);
+  assert.equal(failed.downloadPaths.length, 0);
+  assert.equal(failed.logs.length, 0);
   assert.doesNotMatch(await buttonHtml(failed), /<button[^>]*\sdisabled(?:[\s>])/);
 });
+
+test('the button stays busy until the uploaded video download URL is fetched', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  const bindings = harness({ download: () => { started(); return pending; } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+  assert.equal(bindings.uploadCount, 1);
+  assert.equal(bindings.downloadPaths.length, 1);
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
+  assert.equal(bindings.logs.length, 0);
+  // Only data.url is required for this flow; expiration is not consumed or saved.
+  finish({ code: 0, data: { url: returnedUrl } });
+  await task;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+});
+
+test('uploaded URL and current project XML produce the exact video-submit payload', async () => {
+  const bindings = harness({ projectId: '666' });
+  const before = bindings.activeTemplateLocalInfo.value.xmlContent;
+  await bindings.uploadSpecialMediaAsset(segment);
+  assert.deepEqual(bindings.submissions, [{
+    projectId: 666,
+    videoUrl: returnedUrl,
+    language: 'zh',
+    genDigitalAvatar: false,
+    analyzeVideo: false,
+    useCache: true,
+    segments: [
+      { order: 1, duration: 10000, prompt: '第一个问题', subSegments: [{ start: 0, end: 10000, voiceOnly: true }] },
+      { order: 2, duration: 10000, prompt: '第二个问题', subSegments: [{ start: 10000, end: 20000, voiceOnly: false }] },
+    ],
+  }]);
+  assert.deepEqual(bindings.statusCalls, ['video-task']);
+  assert.equal(bindings.appliedResults.length, 1);
+  assert.equal(bindings.appliedResults[0][0], completedResult);
+  assert.equal(bindings.appliedResults[0][1], 'xml-interview');
+  assert.equal(bindings.appliedResults[0][2], before);
+  assert.equal(bindings.appliedResults[0][3], '/project/666');
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+  assert.equal(bindings.activeTemplateLocalInfo.value.xmlContent, before);
+});
+
+test('the import button remains busy while completed results are saved and rendered', async () => {
+  let finish;
+  let entered;
+  const saving = new Promise((resolve) => { entered = resolve; });
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const bindings = harness({ applyResult: () => { entered(); return pending; } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await saving;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
+  assert.equal(bindings.logs.length, 0);
+  finish();
+  await task;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+});
+
+test('the button remains disabled through submit and status polling until completed', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  let count = 0;
+  const bindings = harness({ status: async () => {
+    if (++count === 1) return { result: 0, data: { status: 'processing' } };
+    started();
+    return pending;
+  } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+  assert.equal(bindings.submissions.length, 1);
+  assert.deepEqual(bindings.statusCalls, ['video-task', 'video-task']);
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
+  assert.match(await buttonHtml(bindings), /<button[^>]*\sdisabled(?:[\s>])/);
+  assert.equal(bindings.logs.length, 0);
+  finish(completedResult);
+  await task;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+});
+
+for (const [name, options, message] of [
+  ['missing template segments', { xml: '<template><media-asset special="true" id="xml-interview" /></template>' }, '未配置 segments'],
+  ['submit failure', { submit: async () => ({ code: 400, msg: 'submit failed' }) }, 'submit failed'],
+  ['missing taskId', { submit: async () => ({ code: 0, data: {} }) }, '未返回 taskId'],
+  ['failed task', { status: async () => ({ result: 0, data: { status: 'failed', error: 'processing failed' } }) }, 'processing failed'],
+]) {
+  test(`${name} restores the button and never logs a success result`, async () => {
+    const bindings = harness(options);
+    await bindings.uploadSpecialMediaAsset(segment);
+    assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+    assert.equal(bindings.errors.length, 1);
+    assert.ok(bindings.errors[0].includes(message));
+    assert.equal(bindings.logs.length, 0);
+    if (name !== 'failed task') assert.equal(bindings.statusCalls.length, 0);
+    if (name === 'missing template segments') assert.equal(bindings.uploadCount, 0);
+  });
+}
+
+test('switching projects during upload does not submit the URL to either project', async () => {
+  let finish;
+  let started;
+  const entered = new Promise((resolve) => { started = resolve; });
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const bindings = harness({ upload: () => { started(); return pending; } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+  bindings.activeBackendProjectId.value = 'another-project';
+  finish({});
+  await task;
+  assert.equal(bindings.submissions.length, 0);
+  assert.equal(bindings.downloadPaths.length, 0);
+  assert.equal(bindings.logs.length, 0);
+  assert.equal(bindings.errors.length, 0);
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+});
+
+test('leaving the page cancels polling and ignores a late completed response', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  const bindings = harness({ status: () => { started(); return pending; } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+  bindings.cancelSpecialMediaAssetProcessing();
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+  finish(completedResult);
+  await task;
+  assert.equal(bindings.logs.length, 0);
+  assert.equal(bindings.errors.length, 0);
+  assert.equal(bindings.statusCalls.length, 1);
+});
+
+test('an older cancelled operation cannot clear the loading flag of a newer operation', async () => {
+  const finishes = [];
+  const entered = [];
+  const bindings = harness({ upload: () => new Promise((resolve) => { finishes.push(resolve); entered.shift()?.(); }) });
+  const firstReady = new Promise((resolve) => entered.push(resolve));
+  const first = bindings.uploadSpecialMediaAsset(segment);
+  await firstReady;
+  bindings.cancelSpecialMediaAssetProcessing();
+  const secondReady = new Promise((resolve) => entered.push(resolve));
+  const second = bindings.uploadSpecialMediaAsset(segment);
+  await secondReady;
+  finishes[0]({});
+  await first;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
+  finishes[1]({});
+  await second;
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+});
+
+for (const [name, download, message] of [
+  ['business failure', async () => ({ code: 403, msg: 'download denied' }), 'download denied'],
+  ['missing URL', async () => ({ code: 0, data: { expiration: '2026-10-26T18:04:11+08:00' } }), '视频下载接口未返回地址'],
+  ['network error', async () => { throw new Error('network failed'); }, 'network failed'],
+]) {
+  test(`download URL ${name} restores the button and does not print the object path`, async () => {
+    const bindings = harness({ download });
+    await bindings.uploadSpecialMediaAsset(segment);
+    assert.equal(bindings.uploadCount, 1);
+    assert.equal(bindings.downloadPaths.length, 1);
+    assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
+    assert.deepEqual(bindings.errors, [message]);
+    assert.equal(bindings.logs.length, 0);
+  });
+}
 
 test('read-only projects remain disabled without starting an upload', async () => {
   const bindings = harness();

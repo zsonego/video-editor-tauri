@@ -29,6 +29,8 @@ export function parseProjectAudioTracks(xmlContent, Parser = globalThis.DOMParse
       volume: normalizeAudioVolume(recording.getAttribute('volumn')),
       clips: Array.from(recording.children).filter((item) => item.tagName === 'clip').map((item, index) => ({
         xmlIndex: index,
+        ...(item.getAttribute('id') ? { assetId: item.getAttribute('id') } : {}),
+        ...(child(item, 'narration')?.textContent.trim() ? { narration: child(item, 'narration').textContent.trim() } : {}),
         startTimeMs: time(item, 'starttime'),
         endTimeMs: time(item, 'endtime'),
         volume: normalizeAudioVolume(item.getAttribute('volumn')),
