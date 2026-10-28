@@ -2542,25 +2542,18 @@ fn legacy_template_files_complete(
             .filter(|filepath| is_template_video_path(filepath)),
     );
 
-    if media_paths
-        .iter()
-        .any(|filepath| !template_resource_exists(template_dir, assets_dir, filepath))
-    {
+    if media_paths.iter().any(|filepath| {
+        let is_optional_bottom = Path::new(filepath)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .map(|value| value.eq_ignore_ascii_case("bottom.mp4"))
+            .unwrap_or(false);
+        !is_optional_bottom && !template_resource_exists(template_dir, assets_dir, filepath)
+    }) {
         return false;
     }
 
-    let has_named_resource = |file_name: &str| {
-        media_paths.iter().any(|filepath| {
-            Path::new(filepath)
-                .file_name()
-                .and_then(|value| value.to_str())
-                .map(|value| value.eq_ignore_ascii_case(file_name))
-                .unwrap_or(false)
-                && template_resource_exists(template_dir, assets_dir, filepath)
-        }) || assets_dir.join(file_name).is_file()
-    };
-
-    has_named_resource("bottom.mp4")
+    true
 }
 
 fn assets_template_files_complete(assets_dir: &Path) -> bool {
@@ -8851,7 +8844,7 @@ mod tests {
             &assets_dir
         ));
 
-        for file_name in ["top.mov", "bottom.mp4", "template.mp4", "default.mp4"] {
+        for file_name in ["top.mov", "template.mp4", "default.mp4"] {
             fs::write(assets_dir.join(file_name), b"video").expect("write legacy media");
         }
         assert_eq!(
@@ -8863,6 +8856,7 @@ mod tests {
             &template_dir,
             &assets_dir
         ));
+        assert!(!assets_dir.join("bottom.mp4").exists());
 
         fs::remove_file(assets_dir.join("default.mp4")).expect("remove default media");
         assert!(!legacy_template_files_complete(
