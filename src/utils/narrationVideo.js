@@ -46,23 +46,23 @@ export function assertNarrationVideoResponse(response, fallback) {
   }
 }
 
-export function throwIfNarrationVideoAborted(signal) {
+export function throwIfNarrationVideoAborted(signal, message = '采访视频处理查询已取消') {
   if (signal?.aborted) {
-    const error = new Error('采访视频处理查询已取消');
+    const error = new Error(message);
     error.name = 'AbortError';
     throw error;
   }
 }
 
-function waitForNextPoll(milliseconds, signal) {
+function waitForNextPoll(milliseconds, signal, abortMessage) {
   return new Promise((resolve, reject) => {
-    try { throwIfNarrationVideoAborted(signal); } catch (error) { reject(error); return; }
+    try { throwIfNarrationVideoAborted(signal, abortMessage); } catch (error) { reject(error); return; }
     const cleanup = () => signal?.removeEventListener('abort', onAbort);
     const timer = setTimeout(() => { cleanup(); resolve(); }, milliseconds);
     const onAbort = () => {
       clearTimeout(timer);
       cleanup();
-      try { throwIfNarrationVideoAborted(signal); } catch (error) { reject(error); }
+      try { throwIfNarrationVideoAborted(signal, abortMessage); } catch (error) { reject(error); }
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
@@ -80,30 +80,33 @@ export async function pollNarrationVideoStatus(taskId, {
   signal,
   intervalMs = 3000,
   wait = waitForNextPoll,
+  messages = {},
 }) {
-  if (!String(taskId || '').trim()) throw new Error('视频提交接口未返回 taskId');
+  const abortMessage = messages.aborted || '采访视频处理查询已取消';
+  if (!String(taskId || '').trim()) throw new Error(messages.missingTaskId || '视频提交接口未返回 taskId');
   while (true) {
-    throwIfNarrationVideoAborted(signal);
+    throwIfNarrationVideoAborted(signal, abortMessage);
     let response;
     try {
       response = await getStatus(taskId, { signal });
     } catch (error) {
-      throwIfNarrationVideoAborted(signal);
+      throwIfNarrationVideoAborted(signal, abortMessage);
       if (!isTransientRequestError(error)) throw error;
-      await wait(intervalMs, signal);
+      await wait(intervalMs, signal, abortMessage);
       continue;
     }
-    throwIfNarrationVideoAborted(signal);
-    assertNarrationVideoResponse(response, '视频处理状态查询失败');
+    throwIfNarrationVideoAborted(signal, abortMessage);
+    assertNarrationVideoResponse(response, messages.queryFailed || '视频处理状态查询失败');
     const status = String(response?.data?.status || '').trim().toLowerCase();
     if (status === 'completed') return response;
     if (status === 'failed') {
       throw new Error(response?.data?.error_message || response?.data?.errorMessage ||
-        response?.data?.error?.message || response?.data?.error || response?.data?.message || '采访视频处理失败');
+        response?.data?.error?.message || response?.data?.error || response?.data?.message || messages.failed || '采访视频处理失败');
     }
     if (!['processing', 'pending', 'queued'].includes(status)) {
-      throw new Error(status ? `未知的视频处理状态：${status}` : '视频状态接口未返回 data.status');
+      throw new Error(status ? `${messages.unknownStatus || '未知的视频处理状态'}：${status}` :
+        messages.missingStatus || '视频状态接口未返回 data.status');
     }
-    await wait(intervalMs, signal);
+    await wait(intervalMs, signal, abortMessage);
   }
 }

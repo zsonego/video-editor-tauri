@@ -7,6 +7,7 @@ import { getFileDownloadUrl } from './api/file';
 import { getUserInfo } from './api/user';
 import SessionExpiredDialogHost from './components/SessionExpiredDialogHost.vue';
 import SystemMessageHost from './components/SystemMessageHost.vue';
+import StorageCleanupDialogHost from './components/StorageCleanupDialogHost.vue';
 import {
   encodeBase64Url,
   WINDOWS_RUNTIME_AUTO_DOWNLOAD_ENABLED,
@@ -24,6 +25,21 @@ import {
 import { refreshComposerBeautyPresets } from './utils/beautyPresets';
 
 const router = useRouter();
+// Decide storage cleanup before mounting any route (including login). A low-space
+// dialog can clean several batches before the user releases the startup gate.
+const storageStartupReady = ref(false);
+let finishStorageStartup;
+const storageStartupCompletion = new Promise((resolve) => {
+  finishStorageStartup = resolve;
+});
+let appUnmounted = false;
+
+function handleStorageStartupReady() {
+  if (storageStartupReady.value) return;
+  storageStartupReady.value = true;
+  finishStorageStartup();
+}
+
 const appBootLoading = ref(false);
 const appBootReady = ref(false);
 const appBootVisible = ref(false);
@@ -152,6 +168,8 @@ async function prepareWindowsRuntime() {
 }
 
 onMounted(async () => {
+  await storageStartupCompletion;
+  if (appUnmounted) return;
   if (!WINDOWS_RUNTIME_AUTO_DOWNLOAD_ENABLED || !window.__TAURI_INTERNALS__) {
     appBootReady.value = true;
     return;
@@ -190,11 +208,13 @@ onMounted(async () => {
   }
 });
 
-onMounted(() => {
-  void refreshStartupPermissions();
+onMounted(async () => {
+  await storageStartupCompletion;
+  if (!appUnmounted) void refreshStartupPermissions();
 });
 
 onBeforeUnmount(() => {
+  appUnmounted = true;
   unlistenRuntimeProgress?.();
 });
 
@@ -234,6 +254,7 @@ const routeViewListeners = computed(() => {
 </script>
 
 <template>
+  <StorageCleanupDialogHost @ready="handleStorageStartupReady" />
   <Transition name="app-boot-fade">
     <div v-if="appBootVisible && !appBootReady" class="app-boot-overlay">
       <div class="app-boot-panel">
@@ -264,7 +285,7 @@ const routeViewListeners = computed(() => {
       </div>
     </div>
   </Transition>
-  <RouterView v-if="appBootReady" v-slot="{ Component }">
+  <RouterView v-if="appBootReady && storageStartupReady" v-slot="{ Component }">
     <KeepAlive include="CreateTemplatePage">
       <component :is="Component" v-on="routeViewListeners" />
     </KeepAlive>

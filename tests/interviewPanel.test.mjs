@@ -43,20 +43,36 @@ const content = findNode(descriptor.template.ast, (node) => hasClass(node, 'prop
 assert.ok(content, 'render the real component properties content');
 const render = compile(content.loc.source);
 
-function mountProperties({ interview = true, locked = true } = {}) {
+function mountProperties({
+  interview = true, locked = true, mode = 'original', loading = false,
+  submitted = false, readOnly = false, acceptMode = true,
+} = {}) {
   const calls = [];
+  const events = [];
+  const props = reactive({
+    interviewMode: mode, interviewAvatarLoading: loading,
+    interviewAvatarSubmitted: submitted, projectReadOnly: readOnly,
+  });
+  const emit = (name, value) => {
+    events.push([name, value]);
+    if (acceptMode && name === 'interview-mode-change') props.interviewMode = value;
+  };
   const context = runInNewContext(`
     const isInterviewExpanded = ${bindingCode('isInterviewExpanded')};
     const interviewPreviewMode = ${bindingCode('interviewPreviewMode')};
     const INTERVIEW_PREVIEW_TABS = ${bindingCode('INTERVIEW_PREVIEW_TABS')};
+    ${functionCode('isInterviewTabDisabled')}
     ${functionCode('setInterviewPreviewMode')}
     ${functionCode('handleInterviewTabKeydown')}
     ({ isInterviewExpanded, interviewPreviewMode, INTERVIEW_PREVIEW_TABS,
-      setInterviewPreviewMode, handleInterviewTabKeydown });
-  `, { ref });
+      isInterviewTabDisabled, setInterviewPreviewMode, handleInterviewTabKeydown });
+  `, { ref, computed, props, emit });
   const bindings = {
     ...context,
     interviewSource: ref(interview),
+    interviewAvatarLoading: computed(() => props.interviewAvatarLoading),
+    interviewAvatarSubmitted: computed(() => props.interviewAvatarSubmitted),
+    projectReadOnly: computed(() => props.projectReadOnly),
     propertiesLocked: ref(locked),
     isTransformExpanded: ref(true),
     isBeautyExpanded: ref(true),
@@ -79,7 +95,7 @@ function mountProperties({ interview = true, locked = true } = {}) {
   const app = createApp({ setup: () => bindings, render });
   app.mount(container);
   return {
-    container, bindings, calls,
+    container, bindings, calls, events, props,
     tab: (mode) => container.querySelector(`[data-interview-mode="${mode}"]`),
     cleanup() { app.unmount(); container.remove(); },
   };
@@ -96,7 +112,7 @@ test('ordinary footage has no interview category and keeps its existing editable
   } finally { ui.cleanup(); }
 });
 
-test('online interview footage defaults to original and can switch tabs without invoking existing edit actions', async () => {
+test('online interview footage defaults to original and requests controlled tab changes without invoking edit actions', async () => {
   const ui = mountProperties();
   try {
     const section = ui.container.querySelector('.interview-property-section');
@@ -117,7 +133,93 @@ test('online interview footage defaults to original and can switch tabs without 
     assert.equal(ui.tab('original').getAttribute('aria-selected'), 'false');
     assert.equal(ui.container.querySelector('#interview-panel-original').style.display, 'none');
     assert.notEqual(ui.container.querySelector('#interview-panel-digital-avatar').style.display, 'none');
+    assert.deepEqual(ui.events, [['interview-mode-change', 'digital-avatar']]);
     assert.deepEqual(ui.calls, []);
+  } finally { ui.cleanup(); }
+});
+
+test('tab selection only emits requests and follows parent mode updates', async () => {
+  const ui = mountProperties({ acceptMode: false });
+  try {
+    ui.tab('digital-avatar').click();
+    await nextTick();
+    assert.deepEqual(ui.events, [['interview-mode-change', 'digital-avatar']]);
+    assert.equal(ui.tab('original').getAttribute('aria-selected'), 'true');
+    ui.props.interviewMode = 'digital-avatar';
+    await nextTick();
+    assert.equal(ui.tab('digital-avatar').getAttribute('aria-selected'), 'true');
+    ui.tab('digital-avatar').click();
+    assert.deepEqual(ui.events.at(-1), ['interview-mode-change', 'digital-avatar']);
+    assert.equal(ui.events.length, 2, 'the selected digital-avatar tab can request regeneration');
+    ui.tab('original').click();
+    assert.deepEqual(ui.events.at(-1), ['interview-mode-change', 'original']);
+    ui.props.interviewMode = 'original';
+    await nextTick();
+    assert.equal(ui.tab('original').getAttribute('aria-selected'), 'true');
+  } finally { ui.cleanup(); }
+});
+
+test('avatar submission immediately changes the label, including while on original and processing', async () => {
+  const ui = mountProperties();
+  try {
+    assert.equal(ui.tab('digital-avatar').textContent.trim(), '生成数字人');
+    ui.props.interviewAvatarSubmitted = true;
+    ui.props.interviewAvatarLoading = true;
+    await nextTick();
+    assert.equal(ui.tab('original').getAttribute('aria-selected'), 'true');
+    assert.equal(ui.tab('digital-avatar').textContent.trim(), '重新生成数字人');
+    ui.props.interviewAvatarLoading = false;
+    await nextTick();
+    assert.equal(ui.tab('digital-avatar').textContent.trim(), '重新生成数字人');
+  } finally { ui.cleanup(); }
+});
+
+test('loading shows an animated spinner and prevents duplicate clicks or programmatic avatar requests', async () => {
+  const ui = mountProperties({ mode: 'digital-avatar', loading: true, submitted: true });
+  try {
+    const digital = ui.tab('digital-avatar');
+    assert.equal(digital.disabled, true);
+    assert.equal(digital.getAttribute('aria-busy'), 'true');
+    assert.equal(digital.getAttribute('tabindex'), '-1');
+    assert.ok(digital.querySelector('svg.interview-avatar-spinner[aria-hidden="true"]'));
+    const styles = descriptor.styles.map((style) => style.content).join('\n');
+    assert.match(styles, /\.interview-avatar-spinner\s*\{[^}]*animation:\s*interview-avatar-spin\s+0\.8s\s+linear\s+infinite/s);
+    digital.click();
+    ui.bindings.setInterviewPreviewMode('digital-avatar');
+    assert.deepEqual(ui.events, []);
+    assert.equal(ui.tab('original').disabled, false);
+    assert.equal(ui.tab('original').getAttribute('tabindex'), '0');
+    ui.tab('original').click();
+    await nextTick();
+    assert.deepEqual(ui.events, [['interview-mode-change', 'original']]);
+    assert.equal(ui.tab('original').getAttribute('aria-selected'), 'true');
+    assert.equal(ui.tab('digital-avatar').disabled, true, 'parent loading stays active after switching back');
+    ui.props.interviewAvatarLoading = false;
+    await nextTick();
+    assert.equal(ui.tab('digital-avatar').disabled, false);
+    assert.equal(ui.tab('digital-avatar').hasAttribute('aria-busy'), false);
+    assert.equal(ui.tab('digital-avatar').querySelector('.interview-avatar-spinner'), null);
+    ui.tab('digital-avatar').click();
+    assert.deepEqual(ui.events.at(-1), ['interview-mode-change', 'digital-avatar']);
+  } finally { ui.cleanup(); }
+});
+
+test('read-only projects prevent avatar generation but keep original selection and folding accessible', async () => {
+  const ui = mountProperties({ mode: 'digital-avatar', readOnly: true });
+  try {
+    assert.equal(ui.tab('digital-avatar').disabled, true);
+    assert.equal(ui.tab('digital-avatar').hasAttribute('aria-busy'), false);
+    assert.equal(ui.tab('digital-avatar').querySelector('.interview-avatar-spinner'), null);
+    ui.tab('digital-avatar').click();
+    ui.bindings.setInterviewPreviewMode('digital-avatar');
+    assert.deepEqual(ui.events, []);
+    ui.tab('original').click();
+    await nextTick();
+    assert.deepEqual(ui.events, [['interview-mode-change', 'original']]);
+    const heading = ui.container.querySelector('.interview-property-section .section-name');
+    heading.click();
+    await nextTick();
+    assert.equal(heading.getAttribute('aria-expanded'), 'false');
   } finally { ui.cleanup(); }
 });
 
@@ -180,6 +282,26 @@ test('interview tabs support arrows, wrapping, Home and End with correct keyboar
     assert.equal(ui.bindings.interviewPreviewMode.value, 'digital-avatar');
     assert.deepEqual(ui.calls, []);
   } finally { ui.cleanup(); }
+});
+
+test('keyboard navigation skips the disabled avatar tab during loading or in read-only projects', async () => {
+  for (const options of [{ loading: true }, { readOnly: true }]) {
+    const ui = mountProperties(options);
+    try {
+      for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+        const original = ui.tab('original');
+        original.focus();
+        const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        original.dispatchEvent(event);
+        await nextTick();
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(document.activeElement, original);
+        assert.equal(ui.bindings.interviewPreviewMode.value, 'original');
+        assert.deepEqual(ui.events.at(-1), ['interview-mode-change', 'original']);
+      }
+      assert.ok(ui.events.every(([, mode]) => mode !== 'digital-avatar'));
+    } finally { ui.cleanup(); }
+  }
 });
 
 test('Workspace passes selected interview identity independently of URL and online locks', () => {

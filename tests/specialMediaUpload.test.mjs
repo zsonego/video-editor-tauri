@@ -61,6 +61,7 @@ function harness({
   const submissions = [];
   const statusCalls = [];
   const appliedResults = [];
+  const sourceTaskIds = [];
   const activeProjectReadOnly = ref(false);
   const context = {
     reactive,
@@ -91,9 +92,11 @@ function harness({
       return submit(data, options);
     },
     getNarrationVideoStatus: async (id, options) => { statusCalls.push(id); return status(id, options); },
+    cancelInterviewAvatarProcessing() {},
     applyInterviewVideoResult: async (...args) => {
       args[4]();
       appliedResults.push(args.slice(0, 4));
+      sourceTaskIds.push(args[5]);
       await applyResult(...args);
     },
     requestOneClickImportTarget: (target) => normalImports.push(target),
@@ -107,7 +110,7 @@ function harness({
     ({ specialMediaAssetUploadIds, isSpecialMediaAssetUploading, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, logs, submissions, statusCalls, appliedResults,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -228,6 +231,7 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
   assert.equal(bindings.appliedResults[0][1], 'xml-interview');
   assert.equal(bindings.appliedResults[0][2], before);
   assert.equal(bindings.appliedResults[0][3], '/project/666');
+  assert.deepEqual(bindings.sourceTaskIds, ['video-task']);
   assert.deepEqual(bindings.logs, [[completedResult]]);
   assert.equal(bindings.activeTemplateLocalInfo.value.xmlContent, before);
 });

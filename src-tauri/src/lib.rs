@@ -22,6 +22,49 @@ use std::{
 use tauri::{utils::config::Color, AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod project_audio;
+mod storage_cleanup;
+
+#[tauri::command]
+fn rename_project_template(
+    project_id: String,
+    template_id: String,
+    project_name: String,
+) -> Result<Option<String>, String> {
+    let (_, project_root) = ensure_aicut_dirs()?;
+    project_audio::rename_template(&project_root, &template_id, &project_id, &project_name)
+}
+
+#[tauri::command]
+async fn check_storage_space() -> Result<storage_cleanup::StorageSpace, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let (template_root, _) = ensure_aicut_dirs()?;
+        storage_cleanup::check_space(&template_root)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn list_storage_cleanup_items() -> Result<storage_cleanup::CleanupSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        ensure_aicut_dirs()?;
+        storage_cleanup::list_items(&aicut_root_dir()?)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn delete_storage_cleanup_items(
+    items: Vec<storage_cleanup::CleanupSelection>,
+) -> Result<storage_cleanup::CleanupResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_aicut_dirs()?;
+        storage_cleanup::delete_items(&aicut_root_dir()?, items)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
 
 #[tauri::command]
 fn update_project_audio_tracks(
@@ -39,6 +82,32 @@ fn update_project_interview_media(
 ) -> Result<String, String> {
     let (_, root) = ensure_aicut_dirs()?;
     project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)
+}
+
+#[tauri::command]
+fn update_project_interview_avatar(
+    project_dir: String,
+    patch: project_audio::InterviewAvatarPatch,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    project_audio::save_interview_avatar(&root, Path::new(&project_dir), &patch)
+}
+
+#[tauri::command]
+fn set_project_interview_mode(
+    project_dir: String,
+    media_asset_id: String,
+    segment_index: usize,
+    mode: String,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    project_audio::save_interview_mode(
+        &root,
+        Path::new(&project_dir),
+        &media_asset_id,
+        segment_index,
+        &mode,
+    )
 }
 
 #[tauri::command]
@@ -8639,12 +8708,18 @@ pub fn run() {
             clone_project_workspace,
             get_project_asset_fingerprints,
             read_project_workspace,
+            rename_project_template,
             save_project_asset,
             adapt_project_asset_speed,
             update_project_asset_offset,
             update_project_asset_properties,
             update_project_audio_tracks,
             update_project_interview_media,
+            update_project_interview_avatar,
+            set_project_interview_mode,
+            check_storage_space,
+            list_storage_cleanup_items,
+            delete_storage_cleanup_items,
             download_project_interview_video,
             prepare_project_audio,
             apply_project_asset_generated_video,

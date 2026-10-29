@@ -27,6 +27,9 @@ const props = defineProps({
   canvasHeight: { type: Number, default: 540 },
   onlineSource: { type: Boolean, default: false },
   interviewSource: { type: Boolean, default: false },
+  interviewMode: { type: String, default: 'original' },
+  interviewAvatarLoading: { type: Boolean, default: false },
+  interviewAvatarSubmitted: { type: Boolean, default: false },
   sourceRefreshable: { type: Boolean, default: true },
   sourceExpiresAt: { type: Number, default: 0 },
   downloadAvailable: { type: Boolean, default: false },
@@ -47,6 +50,7 @@ const emit = defineEmits([
   'layout-change',
   'source-refresh-request',
   'download-request',
+  'interview-mode-change',
 ]);
 const ONLINE_SOURCE_REFRESH_MARGIN_MS = 60 * 1000;
 
@@ -88,7 +92,9 @@ const propertiesPanelOpen = ref(true);
 const isTransformExpanded = ref(true);
 const isBeautyExpanded = ref(true);
 const isInterviewExpanded = ref(true);
-const interviewPreviewMode = ref('original');
+const interviewPreviewMode = computed(() =>
+  props.interviewMode === 'digital-avatar' ? 'digital-avatar' : 'original',
+);
 const INTERVIEW_PREVIEW_TABS = Object.freeze([
   { value: 'original', label: '原素材' },
   { value: 'digital-avatar', label: '生成数字人' },
@@ -846,36 +852,44 @@ function togglePropertiesPanel() {
   });
 }
 
+function isInterviewTabDisabled(value) {
+  return value === 'digital-avatar' && (props.interviewAvatarLoading || props.projectReadOnly);
+}
+
 function setInterviewPreviewMode(value) {
-  if (INTERVIEW_PREVIEW_TABS.some((tab) => tab.value === value)) {
-    interviewPreviewMode.value = value;
+  if (
+    INTERVIEW_PREVIEW_TABS.some((tab) => tab.value === value)
+    && !isInterviewTabDisabled(value)
+  ) {
+    emit('interview-mode-change', value);
   }
 }
 
 function handleInterviewTabKeydown(event) {
-  const current = INTERVIEW_PREVIEW_TABS.findIndex(
+  const enabledTabs = INTERVIEW_PREVIEW_TABS.filter((tab) => !isInterviewTabDisabled(tab.value));
+  const current = Math.max(0, enabledTabs.findIndex(
     (tab) => tab.value === interviewPreviewMode.value,
-  );
+  ));
   let next;
   switch (event.key) {
     case 'ArrowLeft':
-      next = (current + INTERVIEW_PREVIEW_TABS.length - 1) % INTERVIEW_PREVIEW_TABS.length;
+      next = (current + enabledTabs.length - 1) % enabledTabs.length;
       break;
     case 'ArrowRight':
-      next = (current + 1) % INTERVIEW_PREVIEW_TABS.length;
+      next = (current + 1) % enabledTabs.length;
       break;
     case 'Home':
       next = 0;
       break;
     case 'End':
-      next = INTERVIEW_PREVIEW_TABS.length - 1;
+      next = enabledTabs.length - 1;
       break;
     default:
       return;
   }
 
   event.preventDefault();
-  const value = INTERVIEW_PREVIEW_TABS[next].value;
+  const value = enabledTabs[next].value;
   setInterviewPreviewMode(value);
   event.currentTarget.querySelector(`[data-interview-mode="${value}"]`)?.focus();
 }
@@ -1359,11 +1373,24 @@ defineExpose({
                   role="tab"
                   :aria-selected="interviewPreviewMode === tab.value"
                   :aria-controls="`interview-panel-${tab.value}`"
-                  :tabindex="interviewPreviewMode === tab.value ? 0 : -1"
+                  :aria-busy="(tab.value === 'digital-avatar' && interviewAvatarLoading) || undefined"
+                  :disabled="isInterviewTabDisabled(tab.value)"
+                  :tabindex="!isInterviewTabDisabled(tab.value) && (
+                    interviewPreviewMode === tab.value
+                    || (tab.value === 'original' && isInterviewTabDisabled('digital-avatar'))
+                  ) ? 0 : -1"
                   :data-interview-mode="tab.value"
                   @click="setInterviewPreviewMode(tab.value)"
                 >
-                  {{ tab.label }}
+                  <svg
+                    v-if="tab.value === 'digital-avatar' && interviewAvatarLoading"
+                    class="interview-avatar-spinner"
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                  </svg>
+                  {{ tab.value === 'digital-avatar' && interviewAvatarSubmitted ? '重新生成数字人' : tab.label }}
                 </button>
               </div>
               <div
@@ -2393,9 +2420,13 @@ defineExpose({
 }
 
 .interview-preview-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   min-width: 0;
   min-height: 26px;
-  padding: 3px 5px;
+  padding: 3px 2px;
   border: 1px solid transparent;
   border-radius: 3px;
   color: #ababab;
@@ -2403,6 +2434,7 @@ defineExpose({
   font-size: 11px;
   font-weight: 500;
   line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     color 0.15s ease,
@@ -2410,7 +2442,7 @@ defineExpose({
     border-color 0.15s ease;
 }
 
-.interview-preview-tab:hover:not(.is-active) {
+.interview-preview-tab:hover:not(.is-active):not(:disabled) {
   color: #e1e1e1;
   background: #2d2d2d;
 }
@@ -2425,6 +2457,26 @@ defineExpose({
 .interview-preview-tab:focus-visible {
   outline: 2px solid #75a9ff;
   outline-offset: 1px;
+}
+
+.interview-preview-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.interview-avatar-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+  animation: interview-avatar-spin 0.8s linear infinite;
+}
+
+@keyframes interview-avatar-spin {
+  to { transform: rotate(360deg); }
 }
 
 .reset-button {

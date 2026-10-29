@@ -29,3 +29,19 @@ export function getNarrationVideoStatus(taskId, { signal } = {}) {
     signal,
   });
 }
+
+export function submitNarrationAvatar(data, { signal } = {}) {
+  return request('/api/narration/avatar-submit', {
+    method: 'POST',
+    data,
+    signal,
+  });
+}
+
+export function getNarrationAvatarStatus(taskId, { signal } = {}) {
+  return request('/api/narration/avatar/status', {
+    method: 'GET',
+    data: { taskId: String(taskId) },
+    signal,
+  });
+}

@@ -34,6 +34,8 @@ import {
   createNarrationTask,
   getNarrationScenePlanList,
   getNarrationVideoStatus,
+  getNarrationAvatarStatus,
+  submitNarrationAvatar,
   submitNarrationVideo,
 } from '../api/narration';
 import {
@@ -60,6 +62,15 @@ import {
   pollNarrationVideoStatus,
   throwIfNarrationVideoAborted,
 } from '../utils/narrationVideo';
+import {
+  buildInterviewAvatarPatch,
+  buildNarrationAvatarPayload,
+  getInterviewAvatarContext,
+  getInterviewAvatarPreviewMode,
+  pollNarrationAvatarStatus,
+} from '../utils/narrationAvatar';
+import { createInterviewAvatarStore } from '../utils/interviewAvatarState';
+import { renameCachedProjectTemplate } from '../utils/projectTitle';
 import {
   buildInterviewMediaPatch,
   getInterviewNarrationClips,
@@ -619,6 +630,14 @@ const importProcessingTotal = ref(0);
 const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
 const specialMediaAssetControllers = new Map();
+const interviewAvatarControllers = new Map();
+let interviewMediaWriteQueue = Promise.resolve();
+const interviewAvatarStore = createInterviewAvatarStore({
+  onSaveError: () => systemMessage.error('采访任务信息本地保存失败，重启后需重新导入素材'),
+});
+const DEFAULT_INTERVIEW_AVATAR_STATE = Object.freeze({
+  mode: 'original', loading: false, submitted: false,
+});
 let exportInterval = null;
 let exportFinishedAudio = null;
 let exportFinishedAudioContext = null;
@@ -1235,6 +1254,28 @@ const selectedVideoGeneratePath = computed(() =>
 const selectedVideoIsInterview = computed(() =>
   Boolean(findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview),
 );
+const selectedInterviewAvatarState = computed(() => {
+  if (!selectedVideoIsInterview.value) return DEFAULT_INTERVIEW_AVATAR_STATE;
+  try {
+    const context = getInterviewAvatarContext(
+      activeTemplateLocalInfo.value?.xmlContent,
+      selectedVideoAssetId.value,
+    );
+    const state = interviewAvatarStore.get(activeProjectDir.value, context.mediaAssetId)
+      ?.avatars[context.segmentIndex];
+    const appliedMode = getInterviewAvatarPreviewMode(
+      activeTemplateLocalInfo.value?.xmlContent, selectedVideoAssetId.value,
+    );
+    const busy = Boolean(state?.loading || state?.switching);
+    return {
+      mode: busy ? state.mode : appliedMode,
+      loading: busy,
+      submitted: Boolean(state?.submitted || appliedMode === 'digital-avatar'),
+    };
+  } catch {
+    return DEFAULT_INTERVIEW_AVATAR_STATE;
+  }
+});
 const selectedVideoPropertiesLocked = computed(
   () =>
     activeProjectHasPaid.value ||
@@ -2132,8 +2173,12 @@ async function saveProjectAudioBeforeLeaving() {
 async function prepareCurrentProjectMedia() {
   const projectDir = activeProjectDir.value;
   if (!projectDir) throw new Error('当前工程目录不存在');
+  if (Array.from(interviewAvatarControllers.values()).some((job) => job.projectDir === projectDir)) {
+    throw new Error('数字人正在生成，请完成后再预览或导出成片');
+  }
   projectAudioPreparing.value = true;
   try {
+    await interviewMediaWriteQueue;
     await projectAudioWriter.flush();
     const xml = await invoke('prepare_project_audio', { projectDir });
     if (projectDir !== activeProjectDir.value) throw new Error('当前工程已切换，请重新操作');
@@ -4127,12 +4172,149 @@ function isSpecialMediaAssetUploading(segment) {
 }
 
 function cancelSpecialMediaAssetProcessing() {
+  cancelInterviewAvatarProcessing();
   for (const controller of specialMediaAssetControllers.values()) controller.abort();
   specialMediaAssetControllers.clear();
   specialMediaAssetUploadIds.clear();
 }
 
-async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, projectDir, assertCurrent) {
+function cancelInterviewAvatarProcessing(projectDir, mediaAssetId) {
+  for (const [key, job] of interviewAvatarControllers) {
+    if (projectDir && job.projectDir !== projectDir) continue;
+    if (mediaAssetId && job.mediaAssetId !== mediaAssetId) continue;
+    job.controller.abort();
+    job.state.loading = false;
+    interviewAvatarControllers.delete(key);
+  }
+}
+
+async function queueInterviewMediaWrite(projectDir, assertCurrent, write) {
+  // Serialize native writes AND UI refreshes, including an original-tab click
+  // arriving while an avatar result is being saved. Never activate a stale backup.
+  const pending = interviewMediaWriteQueue.catch(() => {}).then(async () => {
+    await projectAudioWriter.flush();
+    assertCurrent();
+    const projectXml = await write();
+    assertCurrent();
+    stopNarrationAudioPreview();
+    applyActiveProjectTemplateXml(projectXml);
+    hydrateProjectAudioVolumes();
+    await refreshInterviewVideoAssets(projectXml, projectDir);
+    assertCurrent();
+    return projectXml;
+  });
+  interviewMediaWriteQueue = pending.catch(() => {});
+  return pending;
+}
+
+async function handleInterviewModeChange(mode) {
+  if (!selectedVideoIsInterview.value || !['original', 'digital-avatar'].includes(mode)) return;
+  let job;
+  let switchingState;
+  try {
+    const projectDir = activeProjectDir.value;
+    const projectId = String(activeBackendProjectId.value);
+    const xml = activeTemplateLocalInfo.value?.xmlContent || '';
+    const assetId = selectedVideoAssetId.value;
+    const context = getInterviewAvatarContext(xml, assetId);
+    const source = interviewAvatarStore.get(projectDir, context.mediaAssetId);
+    const state = source?.avatars[context.segmentIndex];
+    if (activeProjectReadOnly.value) {
+      systemMessage.error('当前工程只读，无法切换或生成数字人');
+      return;
+    }
+    if (projectAudioControlsLocked.value) {
+      systemMessage.info('工程音视频正在准备或合成，请完成后再切换采访素材');
+      return;
+    }
+    const assertProjectCurrent = () => {
+      if (projectDir !== activeProjectDir.value || projectId !== String(activeBackendProjectId.value) ||
+          interviewAvatarStore.get(projectDir, context.mediaAssetId) !== source) {
+        const error = new Error('采访工程或原素材已切换');
+        error.name = 'AbortError';
+        throw error;
+      }
+    };
+    if (mode === 'original') {
+      if (!projectDir || state?.switching) return;
+      // This also changes the desired mode of an in-flight generation. Its late
+      // result is saved as backup, not activated over the user's original tab.
+      if (state) {
+        state.mode = 'original';
+        state.switching = true;
+        switchingState = state;
+      }
+      await queueInterviewMediaWrite(projectDir, assertProjectCurrent, () =>
+        invoke('set_project_interview_mode', {
+          projectDir, mediaAssetId: context.mediaAssetId,
+          segmentIndex: context.segmentIndex, mode: 'original',
+        }),
+      );
+      return;
+    }
+    const sourceSegment = importSegments.value.find(
+      (segment) => segment.special && segment.sourceId === context.mediaAssetId,
+    );
+    if (isSpecialMediaAssetUploading(sourceSegment)) {
+      systemMessage.info('采访原素材正在处理中，请完成后再生成数字人');
+      return;
+    }
+    if (!projectDir || !source || !state) {
+      throw new Error('请先重新一键导入采访素材，获取数字人生成所需的任务信息');
+    }
+    if (state.loading || state.switching) return;
+    const payload = buildNarrationAvatarPayload(xml, assetId, source);
+    const key = JSON.stringify([projectDir, context.mediaAssetId, context.segmentIndex]);
+    if (interviewAvatarControllers.has(key)) return;
+    const controller = new AbortController();
+    job = { controller, key, projectDir, mediaAssetId: context.mediaAssetId, state, assetId };
+    interviewAvatarControllers.set(key, job);
+    state.mode = 'digital-avatar';
+    state.loading = true;
+    const assertCurrent = () => {
+      if (projectDir !== activeProjectDir.value || projectId !== String(activeBackendProjectId.value) ||
+          interviewAvatarStore.get(projectDir, context.mediaAssetId) !== source) controller.abort();
+      throwIfNarrationVideoAborted(controller.signal);
+    };
+    assertCurrent();
+    const submitted = await submitNarrationAvatar(payload, { signal: controller.signal });
+    assertCurrent();
+    assertNarrationVideoResponse(submitted, '数字人任务提交失败');
+    const taskId = String(submitted?.data?.taskId || '').trim();
+    if (!taskId) throw new Error('数字人提交接口未返回 taskId');
+    // Label changes as soon as POST succeeds, not only after processing completes.
+    state.submitted = true;
+    state.avatarTaskId = taskId;
+    interviewAvatarStore.persist();
+    const completed = await pollNarrationAvatarStatus(taskId, {
+      getStatus: getNarrationAvatarStatus,
+      signal: controller.signal,
+    });
+    assertCurrent();
+    const patch = buildInterviewAvatarPatch(xml, assetId, completed, {
+      sourceTaskId: source.sourceTaskId, segmentIndex: context.segmentIndex,
+    });
+    await queueInterviewMediaWrite(projectDir, assertCurrent, () =>
+      invoke('update_project_interview_avatar', {
+        projectDir, patch: { ...patch, activate: state.mode === 'digital-avatar' },
+      }),
+    );
+    console.log(completed);
+  } catch (error) {
+    if (job?.controller.signal.aborted || error?.name === 'AbortError') return;
+    if (job && !job.state.submitted) job.state.mode = 'original';
+    console.error('[interview-avatar] generation failed:', error);
+    systemMessage.error(error?.message || '数字人生成失败');
+  } finally {
+    if (switchingState) switchingState.switching = false;
+    if (job && interviewAvatarControllers.get(job.key) === job) {
+      job.state.loading = false;
+      interviewAvatarControllers.delete(job.key);
+    }
+  }
+}
+
+async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, projectDir, assertCurrent, sourceTaskId) {
   const patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
   await projectAudioWriter.flush();
   assertCurrent();
@@ -4142,6 +4324,7 @@ async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, pro
   hydrateProjectAudioVolumes();
   await refreshInterviewVideoAssets(projectXml, projectDir);
   assertCurrent();
+  if (sourceTaskId) interviewAvatarStore.remember(projectDir, mediaAssetId, sourceTaskId, result);
 }
 
 async function uploadSpecialMediaAsset(segment) {
@@ -4167,6 +4350,7 @@ async function uploadSpecialMediaAsset(segment) {
     const filePath = await pickMp4VideoPath();
     assertCurrent();
     if (!filePath) return;
+    cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
 
     const bucket = getStoredUploadBucket('video');
     const renterId = String(getStoredTenantId() || '').trim();
@@ -4225,7 +4409,7 @@ async function uploadSpecialMediaAsset(segment) {
       signal: controller.signal,
     });
     assertCurrent();
-    await applyInterviewVideoResult(completed, segment.sourceId, xmlContent, projectDir, assertCurrent);
+    await applyInterviewVideoResult(completed, segment.sourceId, xmlContent, projectDir, assertCurrent, taskId);
     assertCurrent();
     console.log(completed);
   } catch (error) {
@@ -6030,30 +6214,70 @@ async function saveDraftTitle(project) {
     resetDraftTitleEdit();
     return;
   }
-  if (nextTitle === project.title) {
-    resetDraftTitleEdit();
-    return;
-  }
+  // Enter on an unchanged server title can repair a previous local sync failure,
+  // including after reloading the library (without another remote rename).
+  const localRetryOnly = nextTitle === project.title;
 
   draftRenamingId.value = String(projectId);
   try {
-    const response = await renameProject({
-      projectId,
-      projectName: nextTitle,
-    });
-
-    if (response?.code !== undefined && Number(response.code) !== 0) {
-      throw new Error(response?.msg || '工程名称修改失败');
+    let response;
+    if (!localRetryOnly) {
+      // Drain older project metadata before renaming so an earlier save cannot
+      // arrive later and restore the old server-side title.
+      await flushPendingProjectTemplateUpdate();
+      response = await renameProject({ projectId, projectName: nextTitle });
+      if (response?.code !== undefined && Number(response.code) !== 0) {
+        throw new Error(response?.msg || '工程名称修改失败');
+      }
     }
 
     project.title = nextTitle;
     project.projectName = nextTitle;
-    systemMessage.success(response?.msg || '工程名称修改成功');
+    project.localTitleSyncPending = true;
+    syncRenamedProjectTitle(projectId, nextTitle);
+    try {
+      await invoke('rename_project_template', {
+        projectId: String(projectId),
+        templateId: String(project.templateId || ''),
+        projectName: nextTitle,
+      });
+    } catch (error) {
+      systemMessage.error(`服务器名称已修改，但本地工程名称同步失败：${error?.message || String(error)}。请重新保存名称重试。`);
+      return;
+    }
+    project.localTitleSyncPending = false;
+    systemMessage.success(response?.msg || (localRetryOnly ? '工程名称同步成功' : '工程名称修改成功'));
   } catch (error) {
     systemMessage.error(error?.message || '工程名称修改失败');
   } finally {
     draftRenamingId.value = '';
     resetDraftTitleEdit();
+  }
+}
+
+function syncRenamedProjectTitle(projectId, nextTitle) {
+  const patchXml = (xml) => {
+    try { return renameCachedProjectTemplate(xml, nextTitle); }
+    catch (error) {
+      console.warn('[project] cached name update failed:', error);
+      return xml;
+    }
+  };
+  if (String(activeBackendProjectId.value) === String(projectId)) {
+    activeTemplateName.value = nextTitle;
+    previewTitle.value = nextTitle;
+    if (activeTemplateLocalInfo.value?.xmlContent) {
+      activeTemplateLocalInfo.value = {
+        ...activeTemplateLocalInfo.value,
+        xmlContent: patchXml(activeTemplateLocalInfo.value.xmlContent),
+      };
+    }
+  }
+  if (pendingProjectUpdate && String(pendingProjectUpdate.projectId) === String(projectId)) {
+    pendingProjectUpdate = {
+      ...pendingProjectUpdate, projectName: nextTitle,
+      projectXml: patchXml(pendingProjectUpdate.projectXml),
+    };
   }
 }
 
@@ -7564,13 +7788,17 @@ async function downloadSelectedOnlineVideo() {
     video.downloadLoading = true;
     selectedVideoDownloadLoading.value = true;
     try {
-      await projectAudioWriter.flush();
-      const projectXml = await invoke('download_project_interview_video', { projectDir, assetId: video.assetId });
-      if (projectDir !== activeProjectDir.value || projectId !== activeBackendProjectId.value) return;
-      applyActiveProjectTemplateXml(projectXml);
-      await refreshInterviewVideoAssets(projectXml, projectDir);
+      await queueInterviewMediaWrite(projectDir, () => {
+        if (projectDir !== activeProjectDir.value || projectId !== activeBackendProjectId.value) {
+          const error = new Error('采访工程已切换');
+          error.name = 'AbortError';
+          throw error;
+        }
+      }, () => invoke('download_project_interview_video', { projectDir, assetId: video.assetId }));
     } catch (error) {
-      if (projectDir === activeProjectDir.value) systemMessage.error(error?.message || '采访视频下载失败，请重试');
+      if (error?.name !== 'AbortError' && projectDir === activeProjectDir.value) {
+        systemMessage.error(error?.message || '采访视频下载失败，请重试');
+      }
     } finally {
       video.downloadLoading = false;
       if (projectDir === activeProjectDir.value && selectedVideoKey.value === video.id) {
@@ -9283,6 +9511,9 @@ onBeforeUnmount(() => {
                 :material-reset-loading="materialResetting"
                 :online-source="selectedVideoOnlineOnly"
                 :interview-source="selectedVideoIsInterview"
+                :interview-mode="selectedInterviewAvatarState.mode"
+                :interview-avatar-loading="selectedInterviewAvatarState.loading"
+                :interview-avatar-submitted="selectedInterviewAvatarState.submitted"
                 :source-refreshable="!selectedVideoIsInterview"
                 :source-expires-at="selectedVideoSourceExpiresAt"
                 :download-available="selectedVideoOnlineOnly"
@@ -9299,6 +9530,7 @@ onBeforeUnmount(() => {
                 @layout-change="schedulePlayerResize"
                 @source-refresh-request="handleTransformerSourceRefreshRequest"
                 @download-request="downloadSelectedOnlineVideo"
+                @interview-mode-change="handleInterviewModeChange"
                 @error="handleTransformerError"
               >
                 <template #timeline>

@@ -7,6 +7,7 @@ import { computed, reactive, ref } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
 import { buildInterviewMediaPatch, getInterviewNarrationClips, hasSpecialMediaAsset } from '../src/utils/interviewMedia.js';
 import { parseProjectAudioTracks } from '../src/utils/projectAudio.js';
+import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = createRequire(require.resolve('fabric/node'))('jsdom');
@@ -108,6 +109,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
   const selectedVideoSource = ref('');
   const selectedVideoOnlineOnly = ref(false);
   const selectedVideoDownloadLoading = ref(false);
+  const interviewAvatarStore = createInterviewAvatarStore({ storage: { getItem: () => null, setItem() {} } });
   const context = {
     DOMParser, computed, activeProjectDir, activeBackendProjectId, activeTemplateLocalInfo, activeTemplateSegments,
     activeTemplateName: ref('test'), visibleSegments: computed(() => activeTemplateSegments.value),
@@ -118,10 +120,14 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     hasSpecialMediaAsset: (value) => hasSpecialMediaAsset(value, DOMParser),
     buildInterviewMediaPatch: (value, id, result) => buildInterviewMediaPatch(value, id, result, DOMParser),
     getInterviewNarrationClips,
+    interviewAvatarStore,
+    interviewAvatarControllers: new Map(),
+    interviewMediaWriteQueue: Promise.resolve(),
     projectAudioWriter: { flush },
     invoke: async (command, args) => { writes.push({ command, args }); return invoke(command, args); },
     applyActiveProjectTemplateXml: (value) => { activeTemplateLocalInfo.value = { xmlContent: value }; },
     hydrateProjectAudioVolumes() {},
+    stopNarrationAudioPreview() {},
     getSegmentImportState: (id) => state[id] || { videos: [] },
     isProjectImportedVideo: () => false,
     formatMaterialDurationRange: () => '--',
@@ -139,7 +145,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
   const functions = [
     'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
     'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'applyInterviewVideoResult',
-    'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia',
+    'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
     'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
     'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue',
   ].map(functionCode).join('\n');
@@ -149,9 +155,10 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     const narrationTimelineClips = ${bindingCode('narrationTimelineClips')};
     activeTemplateSegments.value = parseTemplateSegments(activeTemplateLocalInfo.value.xmlContent);
     ({ initializeDefaultTemplateAssets, applyInterviewVideoResult, downloadSelectedOnlineVideo,
-      prepareCurrentProjectMedia, narrationTimelineClips, importSegments, findTemplateVideoByKey });
+      prepareCurrentProjectMedia, queueInterviewMediaWrite, narrationTimelineClips, importSegments, findTemplateVideoByKey });
   `, context);
-  return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectDir,
+  return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectDir, interviewAvatarStore,
+    interviewAvatarControllers: context.interviewAvatarControllers,
     selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading };
 }
 
@@ -173,6 +180,12 @@ test('completed results save to the captured project and immediately expose inte
   assert.equal(videos[0].remoteObjectPath, '');
   assert.equal(videos[0].generatedInterview, true);
   assert.equal(h.narrationTimelineClips.value.length, 2);
+});
+
+test('the exact taskId from video-submit is retained after a successful result write for avatar generation', async () => {
+  const h = workspace();
+  await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {}, 'exact-source-task');
+  assert.equal(h.interviewAvatarStore.get('/project/666', 'same').sourceTaskId, 'exact-source-task');
 });
 
 test('reopening a filled interview project restores its audio and video without a new status request', async () => {
@@ -206,6 +219,36 @@ test('preview/export media preparation waits for downloads and refreshes online 
   assert.equal(h.writes[0].command, 'prepare_project_audio');
   assert.equal(h.importSegments.value[1].videos[0].localPath, '/project/666/media/v1.mp4');
   assert.equal(h.narrationTimelineClips.value[0].options[0].audioUrl, '/project/666/media/a1.wav');
+});
+
+test('preview/export rejects an unfinished avatar job before localizing media', async () => {
+  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  h.interviewAvatarControllers.set('pending', { projectDir: '/project/666' });
+  await assert.rejects(h.prepareCurrentProjectMedia(), /数字人正在生成/);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, filledXml);
+  h.interviewAvatarControllers.clear();
+  h.interviewAvatarControllers.set('other-project', { projectDir: '/project/777' });
+  await h.prepareCurrentProjectMedia();
+  assert.equal(h.writes[0].command, 'prepare_project_audio');
+});
+
+test('preview/export waits for a queued interview mode write and its refresh before downloading', async () => {
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  const writing = h.queueInterviewMediaWrite('/project/666', () => {}, async () => {
+    await pending;
+    return filledXml;
+  });
+  const preparing = h.prepareCurrentProjectMedia();
+  await Promise.resolve();
+  assert.equal(h.writes.length, 0);
+  finish();
+  await writing;
+  await preparing;
+  assert.equal(h.writes[0].command, 'prepare_project_audio');
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, localXml);
 });
 
 test('failed media downloads leave online sources intact, restore the button and stop composition preparation', async () => {

@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Read,
+    io::{Read, Write},
     ops::Range,
     path::{Path, PathBuf},
     sync::{
@@ -67,6 +67,24 @@ struct InterviewMediaUpdate {
     asset_id: String,
     start: u64,
     end: u64,
+    voice_only: bool,
+    media_url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct InterviewAvatarPatch {
+    media_asset_id: String,
+    segment_index: usize,
+    updates: Vec<InterviewAvatarUpdate>,
+    activate: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InterviewAvatarUpdate {
+    sub_segment_index: usize,
+    asset_id: String,
     voice_only: bool,
     media_url: String,
 }
@@ -209,6 +227,76 @@ fn replace_children(xml: &str, node: &Element, child_name: &str, replacement: &s
         .map(|(r, v)| (r.start - node.range.start..r.end - node.range.start, v))
         .collect();
     replace_ranges(&xml[node.range.clone()], local_edits)
+}
+
+fn edit_opening_attrs(
+    fragment: &str,
+    attrs: &[(&str, String)],
+    remove: &[&str],
+) -> Result<String, String> {
+    let mut reader = Reader::from_str(fragment);
+    if !matches!(
+        reader.read_event().map_err(|error| error.to_string())?,
+        Event::Start(_) | Event::Empty(_)
+    ) {
+        return Err("工程媒体标签无效".into());
+    }
+    let tag_end = reader.buffer_position() as usize;
+    let mut tag = fragment[..tag_end].to_string();
+    for name in remove {
+        tag = super::remove_xml_attribute(&tag, name);
+    }
+    for (name, value) in attrs {
+        tag = replace_or_insert_xml_attribute(&tag, name, value);
+    }
+    Ok(format!("{tag}{}", &fragment[tag_end..]))
+}
+
+fn element_text(xml: &str, node: &Element) -> Result<String, String> {
+    let text = xml[node.inner.clone()].trim();
+    if let Some(cdata) = text
+        .strip_prefix("<![CDATA[")
+        .and_then(|value| value.strip_suffix("]]>"))
+    {
+        return Ok(cdata.to_string());
+    }
+    quick_xml::escape::unescape(text)
+        .map(|value| value.into_owned())
+        .map_err(|error| error.to_string())
+}
+
+fn media_filepath(xml: &str, target: &Element, voice_only: bool) -> Result<String, String> {
+    if voice_only {
+        target
+            .child("filepath")
+            .map(|node| element_text(xml, node))
+            .unwrap_or_else(|| Ok(String::new()))
+    } else {
+        Ok(target.attr("filepath").to_string())
+    }
+}
+
+fn with_media_filepath(
+    xml: &str,
+    target: &Element,
+    voice_only: bool,
+    filepath: &str,
+    backup: Option<&str>,
+) -> Result<String, String> {
+    let fragment = if voice_only {
+        replace_children(
+            xml,
+            target,
+            "filepath",
+            &format!("<filepath>{}</filepath>", escape_xml_text(filepath)),
+        )
+    } else {
+        with_attrs(xml, target, &[("filepath", filepath.to_string())])
+    };
+    match backup {
+        Some(value) => edit_opening_attrs(&fragment, &[("backup", value.to_string())], &[]),
+        None => edit_opening_attrs(&fragment, &[], &["backup"]),
+    }
 }
 
 fn volume(value: u8) -> Result<String, String> {
@@ -367,6 +455,119 @@ pub(super) fn project_template(project_root: &Path, project_dir: &Path) -> Resul
     Ok(template)
 }
 
+// Rename only the project copy. The XML template id is unrelated to the cache id.
+pub(super) fn rename_template(
+    project_root: &Path,
+    template_id: &str,
+    project_id: &str,
+    project_name: &str,
+) -> Result<Option<String>, String> {
+    let _guard = TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
+    let valid_id = |value: &str| {
+        !value.is_empty()
+            && !value.contains(['/', '\\', ':', '\0'])
+            && value != "."
+            && value != ".."
+    };
+    if !valid_id(project_id) || (!template_id.is_empty() && !valid_id(template_id)) {
+        return Err("工程或模板 ID 无效".into());
+    }
+    let name = project_name.trim();
+    if name.is_empty() {
+        return Err("工程名称不能为空".into());
+    }
+    let is_link = |meta: &fs::Metadata| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            meta.file_type().is_symlink() || meta.file_attributes() & 0x400 != 0
+        }
+        #[cfg(not(windows))]
+        {
+            meta.file_type().is_symlink()
+        }
+    };
+    let meta = fs::symlink_metadata(project_root).map_err(|error| error.to_string())?;
+    if is_link(&meta) || !meta.is_dir() {
+        return Err("工程根目录无效".into());
+    }
+    let root = fs::canonicalize(project_root).map_err(|error| error.to_string())?;
+    let dir = if !template_id.is_empty() {
+        root.join(format!("{template_id}-{project_id}"))
+    } else {
+        // Older list responses may lack templateId. Never guess if several local
+        // directories have the same project id, and never create a missing project.
+        let suffix = format!("-{project_id}");
+        let mut matches = fs::read_dir(&root)
+            .map_err(|error| error.to_string())?
+            .map(|entry| entry.map_err(|error| error.to_string()))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(&suffix))
+            .map(|entry| entry.path());
+        let Some(dir) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err("工程 ID 对应多个本地目录，无法确定需要更名的工程".into());
+        }
+        dir
+    };
+    let meta = match fs::symlink_metadata(&dir) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if is_link(&meta) || !meta.is_dir() {
+        return Err("本地工程目录无效或为符号链接".into());
+    }
+    let canonical = fs::canonicalize(&dir).map_err(|error| error.to_string())?;
+    if canonical.parent() != Some(root.as_path()) || canonical != dir {
+        return Err("本地工程目录越界，已拒绝更名".into());
+    }
+    let path = project_template(&root, &dir)?;
+    // Do not follow a template.xml link, even if it points to another project file.
+    if is_link(&fs::symlink_metadata(dir.join("template.xml")).map_err(|error| error.to_string())?)
+    {
+        return Err("工程 template.xml 为符号链接，已拒绝更名".into());
+    }
+    let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let template = parse(&xml)?;
+    let updated = replace_ranges(
+        &xml,
+        vec![(
+            template.range.clone(),
+            with_attrs(&xml, &template, &[("name", name.to_string())]),
+        )],
+    );
+    parse(&updated)?;
+    if updated != xml {
+        // An incomplete write must not truncate the user's existing project XML.
+        let temp = dir.join(format!(
+            ".rename-template-{}-{}.tmp",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, Ordering::SeqCst)
+        ));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|error| format!("准备工程更名失败: {error}"))?;
+        let saved = (|| {
+            file.write_all(updated.as_bytes())
+                .and_then(|_| file.sync_all())
+                .map_err(|error| error.to_string())?;
+            drop(file);
+            fs::rename(&temp, &path).map_err(|error| error.to_string())
+        })();
+        if let Err(error) = saved {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("保存本地工程名称失败: {error}"));
+        }
+    }
+    Ok(Some(updated))
+}
+
 pub(super) fn save_patch(
     project_root: &Path,
     project_dir: &Path,
@@ -481,24 +682,16 @@ fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String,
             return Err("采访 asset-id 没有唯一对应的录音 clip 或当前分类视频 asset".into());
         }
         let target = candidates[0];
-        let updated = if voice_only {
-            replace_children(
-                xml,
-                target,
-                "filepath",
-                &format!(
-                    "<filepath>{}</filepath>",
-                    escape_xml_text(update.media_url.trim())
-                ),
-            )
-        } else {
-            with_attrs(
-                xml,
-                target,
-                &[("filepath", update.media_url.trim().to_string())],
-            )
-        };
+        // A new one-click import establishes a new original source for this group.
+        // Do not let old avatar backups survive and become another source's original.
+        let updated = with_media_filepath(xml, target, voice_only, update.media_url.trim(), None)?;
         edits.push((target.range.clone(), updated));
+    }
+    for segment in segments {
+        edits.push((
+            segment.range.clone(),
+            edit_opening_attrs(&xml[segment.range.clone()], &[], &["preview-mode"])?,
+        ));
     }
     Ok(replace_ranges(xml, edits))
 }
@@ -516,14 +709,245 @@ pub(super) fn save_interview_result(
     Ok(updated)
 }
 
+fn interview_group_segment<'a>(
+    root: &'a Element,
+    media_asset_id: &str,
+    segment_index: usize,
+) -> Result<(&'a Element, &'a Element), String> {
+    let groups: Vec<_> = special_media_assets(root)
+        .into_iter()
+        .filter(|group| group.attr("id") == media_asset_id)
+        .collect();
+    if groups.len() != 1 {
+        return Err("当前工程未找到唯一的 special 采访分类".into());
+    }
+    let group = groups[0];
+    let segment = group
+        .children
+        .iter()
+        .filter(|node| node.name == "segments")
+        .nth(segment_index)
+        .ok_or("采访片段已变化，请重新导入")?;
+    Ok((group, segment))
+}
+
+fn interview_segment_mode(segment: &Element) -> Result<&str, String> {
+    match segment.attr("preview-mode").trim() {
+        "" | "original" => Ok("original"),
+        "digital-avatar" => Ok("digital-avatar"),
+        _ => Err("采访片段预览模式无效".into()),
+    }
+}
+
+fn interview_sub_target<'a>(
+    root: &'a Element,
+    group: &'a Element,
+    sub: &Element,
+) -> Result<(&'a Element, bool), String> {
+    let asset_id = sub.attr("asset-id");
+    if asset_id.trim().is_empty() {
+        return Err("采访子片段缺少 asset-id".into());
+    }
+    let voice_only = match sub.attr("voiceOnly").trim().to_ascii_lowercase().as_str() {
+        "true" => true,
+        "false" => false,
+        _ => return Err("采访子片段 voiceOnly 类型无效".into()),
+    };
+    let parent = if voice_only {
+        let tracks: Vec<_> = root
+            .child("tracks")
+            .into_iter()
+            .flat_map(|node| &node.children)
+            .filter(|node| node.name == "track" && node.attr("id") == "recording")
+            .collect();
+        if tracks.len() != 1 {
+            return Err("采访录音轨道不唯一或不存在".into());
+        }
+        tracks[0]
+    } else {
+        group
+            .child("default-asset")
+            .ok_or("采访分类缺少 default-asset")?
+    };
+    let target_name = if voice_only { "clip" } else { "asset" };
+    let candidates: Vec<_> = parent
+        .children
+        .iter()
+        .filter(|node| node.name == target_name && node.attr("id") == asset_id)
+        .collect();
+    if candidates.len() != 1 {
+        return Err("采访 asset-id 没有唯一对应的录音 clip 或当前分类视频 asset".into());
+    }
+    Ok((candidates[0], voice_only))
+}
+
+fn patch_interview_avatar_xml(xml: &str, patch: &InterviewAvatarPatch) -> Result<String, String> {
+    let root = parse(xml)?;
+    let (group, segment) =
+        interview_group_segment(&root, &patch.media_asset_id, patch.segment_index)?;
+    let current_mode = interview_segment_mode(segment)?;
+    let subs: Vec<_> = segment
+        .children
+        .iter()
+        .filter(|node| node.name == "subSegments")
+        .collect();
+    if subs.is_empty() || patch.updates.len() != subs.len() {
+        return Err("数字人结果子片段数量与工程模板不一致".into());
+    }
+    let mut seen = HashSet::new();
+    let mut targets = HashSet::new();
+    let mut edits = Vec::new();
+    for update in &patch.updates {
+        if !seen.insert(update.sub_segment_index) {
+            return Err("数字人结果包含重复子片段".into());
+        }
+        let sub = subs
+            .get(update.sub_segment_index)
+            .ok_or("数字人子片段索引无效")?;
+        let (target, voice_only) = interview_sub_target(&root, group, sub)?;
+        if update.asset_id != sub.attr("asset-id")
+            || update.voice_only != voice_only
+            || !targets.insert((voice_only, update.asset_id.as_str()))
+        {
+            return Err("数字人子片段的 ID 或类型已变化，请重新生成".into());
+        }
+        let media_url = update.media_url.trim();
+        let url = reqwest::Url::parse(media_url).map_err(|_| "数字人媒体地址无效")?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("数字人媒体仅支持 HTTP(S) 地址".into());
+        }
+        // Re-generating while avatar media is already active must retain the first
+        // original, not back up the previous avatar as though it were the source.
+        let original = if current_mode == "digital-avatar" {
+            target
+                .attrs
+                .get("backup")
+                .cloned()
+                .ok_or("采访原素材备份缺失，无法安全替换数字人")?
+        } else {
+            media_filepath(xml, target, voice_only)?
+        };
+        let (filepath, backup) = if patch.activate {
+            (media_url, original.as_str())
+        } else {
+            (original.as_str(), media_url)
+        };
+        edits.push((
+            target.range.clone(),
+            with_media_filepath(xml, target, voice_only, filepath, Some(backup))?,
+        ));
+    }
+    edits.push((
+        segment.range.clone(),
+        with_attrs(
+            xml,
+            segment,
+            &[(
+                "preview-mode",
+                if patch.activate {
+                    "digital-avatar"
+                } else {
+                    "original"
+                }
+                .to_string(),
+            )],
+        ),
+    ));
+    Ok(replace_ranges(xml, edits))
+}
+
+fn patch_interview_mode_xml(
+    xml: &str,
+    media_asset_id: &str,
+    segment_index: usize,
+    mode: &str,
+) -> Result<String, String> {
+    if !matches!(mode, "original" | "digital-avatar") {
+        return Err("采访预览模式无效".into());
+    }
+    let root = parse(xml)?;
+    let (group, segment) = interview_group_segment(&root, media_asset_id, segment_index)?;
+    if interview_segment_mode(segment)? == mode {
+        return Ok(xml.to_string());
+    }
+    let mut targets = HashSet::new();
+    let mut edits = Vec::new();
+    for sub in segment
+        .children
+        .iter()
+        .filter(|node| node.name == "subSegments")
+    {
+        let (target, voice_only) = interview_sub_target(&root, group, sub)?;
+        if !targets.insert((voice_only, sub.attr("asset-id"))) {
+            return Err("采访片段包含重复的媒体引用".into());
+        }
+        let backup = target
+            .attrs
+            .get("backup")
+            .ok_or("采访媒体备份缺失，无法切换")?;
+        if mode == "digital-avatar" && backup.trim().is_empty() {
+            return Err("数字人媒体备份为空，请重新生成".into());
+        }
+        let current = media_filepath(xml, target, voice_only)?;
+        edits.push((
+            target.range.clone(),
+            with_media_filepath(xml, target, voice_only, backup, Some(&current))?,
+        ));
+    }
+    if edits.is_empty() {
+        return Err("采访片段没有可切换的子片段".into());
+    }
+    edits.push((
+        segment.range.clone(),
+        with_attrs(xml, segment, &[("preview-mode", mode.to_string())]),
+    ));
+    Ok(replace_ranges(xml, edits))
+}
+
+pub(super) fn save_interview_avatar(
+    project_root: &Path,
+    project_dir: &Path,
+    patch: &InterviewAvatarPatch,
+) -> Result<String, String> {
+    let _guard = TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = project_template(project_root, project_dir)?;
+    let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let updated = patch_interview_avatar_xml(&xml, patch)?;
+    save_media_xml(&path, &xml, &updated)?;
+    Ok(updated)
+}
+
+pub(super) fn save_interview_mode(
+    project_root: &Path,
+    project_dir: &Path,
+    media_asset_id: &str,
+    segment_index: usize,
+    mode: &str,
+) -> Result<String, String> {
+    let _guard = TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
+    let path = project_template(project_root, project_dir)?;
+    let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let updated = patch_interview_mode_xml(&xml, media_asset_id, segment_index, mode)?;
+    save_media_xml(&path, &xml, &updated)?;
+    Ok(updated)
+}
+
 // The composer also reads projectFile.xml asset overrides. Never regenerate it:
 // only update generated video paths, preserving offsets and edited properties.
 fn save_media_xml(path: &Path, previous: &str, updated: &str) -> Result<(), String> {
     let dir = path.parent().ok_or("工程目录无效")?;
     let videos = interview_video_assets(updated)?;
+    let previous_videos = interview_video_assets(previous)?;
     let videos: Vec<_> = videos
         .into_iter()
-        .filter(|(_, filepath)| !filepath.is_empty())
+        .filter(|(asset, filepath)| {
+            !filepath.is_empty()
+                || previous_videos
+                    .iter()
+                    .any(|(previous_asset, previous_path)| {
+                        previous_asset.attr("id") == asset.attr("id") && !previous_path.is_empty()
+                    })
+        })
         .collect();
     let mut project_change = None;
     if !videos.is_empty() {
@@ -868,6 +1292,347 @@ mod tests {
         fixture
     }
 
+    fn avatar_patch(segment_index: usize, origin: &str, activate: bool) -> InterviewAvatarPatch {
+        let (first_id, first_voice, second_id, second_voice) = if segment_index == 0 {
+            ("audio-1", true, "video-1", false)
+        } else {
+            ("video-2", false, "audio-2", true)
+        };
+        serde_json::from_value(serde_json::json!({
+            "mediaAssetId":"group", "segmentIndex":segment_index, "activate":activate,
+            "updates":[
+                {"subSegmentIndex":0,"assetId":first_id,"voiceOnly":first_voice,
+                    "mediaUrl":format!("{origin}/first-{}.{}?a=1&b=2",segment_index, if first_voice {"wav"} else {"mp4"})},
+                {"subSegmentIndex":1,"assetId":second_id,"voiceOnly":second_voice,
+                    "mediaUrl":format!("{origin}/second-{}.{}",segment_index, if second_voice {"wav"} else {"mp4"})}
+            ]
+        })).unwrap()
+    }
+
+    fn segment_media(xml: &str, index: usize) -> Vec<(String, String, Option<String>)> {
+        let root = parse(xml).unwrap();
+        let (group, segment) = interview_group_segment(&root, "group", index).unwrap();
+        segment
+            .children
+            .iter()
+            .filter(|sub| sub.name == "subSegments")
+            .map(|sub| {
+                let (target, voice_only) = interview_sub_target(&root, group, sub).unwrap();
+                (
+                    sub.attr("asset-id").to_string(),
+                    media_filepath(xml, target, voice_only).unwrap(),
+                    target.attrs.get("backup").cloned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn avatar_result_backs_up_video_and_audio_and_only_updates_selected_segment() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let updated = patch_interview_avatar_xml(
+            &original,
+            &avatar_patch(0, "https://avatar.example.test", true),
+        )
+        .unwrap();
+        let media = segment_media(&updated, 0);
+        assert_eq!(media[0].0, "audio-1");
+        assert_eq!(
+            media[0].1,
+            "https://avatar.example.test/first-0.wav?a=1&b=2"
+        );
+        assert_eq!(
+            media[0].2.as_deref(),
+            Some("https://original.example.test/a.wav?a=1&b=2")
+        );
+        assert_eq!(media[1].0, "video-1");
+        assert_eq!(media[1].1, "https://avatar.example.test/second-0.mp4");
+        assert_eq!(
+            media[1].2.as_deref(),
+            Some("https://original.example.test/v1.mp4?a=1&b=2")
+        );
+        assert_eq!(segment_media(&updated, 1), segment_media(&original, 1));
+        assert!(updated.contains("preview-mode=\"digital-avatar\""));
+        assert!(updated.contains(r#"starttime="1000" endtime="2000" volumn="30""#));
+        assert!(updated.contains(r#"asset-id="video-1" start="1000" end="3000" voiceOnly="false""#));
+        assert!(updated.contains("<narration>第一条旁白</narration><prompt>保留</prompt>"));
+        assert!(updated.contains(r#"<ducking depth="0.2" mode="2" />"#));
+        assert!(updated.contains(r#"id="ordinary" filepath="ordinary.mp4""#));
+        assert!(updated.contains("a=1&amp;b=2"));
+    }
+
+    #[test]
+    fn regenerating_avatar_retains_original_and_switching_swaps_both_media_types() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let first = patch_interview_avatar_xml(
+            &original,
+            &avatar_patch(0, "https://avatar1.example.test", true),
+        )
+        .unwrap();
+        let second = patch_interview_avatar_xml(
+            &first,
+            &avatar_patch(0, "https://avatar2.example.test", true),
+        )
+        .unwrap();
+        for (new, old) in segment_media(&second, 0)
+            .iter()
+            .zip(segment_media(&original, 0))
+        {
+            assert_eq!(new.2.as_deref(), Some(old.1.as_str()));
+            assert!(new.1.contains("avatar2.example.test"));
+        }
+        let restored = patch_interview_mode_xml(&second, "group", 0, "original").unwrap();
+        let restored_media = segment_media(&restored, 0);
+        for (new, old) in restored_media.iter().zip(segment_media(&original, 0)) {
+            assert_eq!(new.1, old.1);
+            assert!(new.2.as_ref().unwrap().contains("avatar2.example.test"));
+        }
+        assert_eq!(
+            patch_interview_mode_xml(&restored, "group", 0, "original").unwrap(),
+            restored
+        );
+        assert_eq!(
+            patch_interview_mode_xml(&restored, "group", 0, "digital-avatar").unwrap(),
+            second
+        );
+        let third = patch_interview_avatar_xml(
+            &restored,
+            &avatar_patch(0, "https://avatar3.example.test", true),
+        )
+        .unwrap();
+        assert_eq!(
+            segment_media(&third, 0)[1].2,
+            segment_media(&second, 0)[1].2
+        );
+        assert!(segment_media(&third, 0)[1]
+            .1
+            .contains("avatar3.example.test"));
+    }
+
+    #[test]
+    fn late_avatar_completion_stores_new_backups_without_reactivating_avatar() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let first = patch_interview_avatar_xml(
+            &original,
+            &avatar_patch(0, "https://avatar1.example.test", true),
+        )
+        .unwrap();
+        for current in [&original, &first] {
+            let inactive = patch_interview_avatar_xml(
+                current,
+                &avatar_patch(0, "https://avatar2.example.test", false),
+            )
+            .unwrap();
+            for (new, old) in segment_media(&inactive, 0)
+                .iter()
+                .zip(segment_media(&original, 0))
+            {
+                assert_eq!(new.1, old.1);
+                assert!(new.2.as_ref().unwrap().contains("avatar2.example.test"));
+            }
+            let root = parse(&inactive).unwrap();
+            let (_, segment) = interview_group_segment(&root, "group", 0).unwrap();
+            assert_eq!(interview_segment_mode(segment).unwrap(), "original");
+            assert_eq!(segment_media(&inactive, 1), segment_media(&original, 1));
+        }
+    }
+
+    #[test]
+    fn avatar_mapping_supports_video_before_audio_in_another_parent_segment() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let updated = patch_interview_avatar_xml(
+            &original,
+            &avatar_patch(1, "https://avatar.example.test", true),
+        )
+        .unwrap();
+        let media = segment_media(&updated, 1);
+        assert_eq!(media[0].0, "video-2");
+        assert_eq!(
+            media[0].1,
+            "https://avatar.example.test/first-1.mp4?a=1&b=2"
+        );
+        assert_eq!(media[1].0, "audio-2");
+        assert_eq!(media[1].1, "https://avatar.example.test/second-1.wav");
+        assert_eq!(segment_media(&updated, 0), segment_media(&original, 0));
+        assert!(updated.contains(r#"starttime="8000" endtime="10000" volumn="40""#));
+    }
+
+    #[test]
+    fn rejects_invalid_avatar_patches_atomically_and_does_not_touch_original_templates() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        for kind in 0..8 {
+            let mut patch = avatar_patch(0, "https://avatar.example.test", true);
+            match kind {
+                0 => patch.media_asset_id = "missing".into(),
+                1 => patch.segment_index = 999,
+                2 => {
+                    patch.updates.pop();
+                }
+                3 => patch.updates[0].asset_id = "audio-2".into(),
+                4 => patch.updates[1].voice_only = true,
+                5 => patch.updates[1].sub_segment_index = 0,
+                6 => patch.updates[1].media_url = "file:///not-remote.mp4".into(),
+                _ => patch.updates[0].media_url.clear(),
+            }
+            let fixture = interview_fixture(&original);
+            let project_before =
+                fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap();
+            assert!(save_interview_avatar(&fixture.root, &fixture.project, &patch).is_err());
+            assert_eq!(
+                fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+                original
+            );
+            assert_eq!(
+                fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap(),
+                project_before
+            );
+            assert_eq!(
+                fs::read_to_string(fixture.base.join("template/122/template.xml")).unwrap(),
+                original
+            );
+        }
+        assert!(patch_interview_mode_xml(&original, "group", 0, "digital-avatar").is_err());
+        assert!(patch_interview_mode_xml(&original, "group", 0, "other").is_err());
+    }
+
+    #[test]
+    fn avatar_save_and_original_restore_sync_project_overrides_and_preserve_local_edits() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let fixture = interview_fixture(&original);
+        save_patch(
+            &fixture.root,
+            &fixture.project,
+            &patch(serde_json::json!({"recordingVolume":53})),
+        )
+        .unwrap();
+        let updated = save_interview_avatar(
+            &fixture.root,
+            &fixture.project,
+            &avatar_patch(0, "https://avatar.example.test", true),
+        )
+        .unwrap();
+        assert!(updated.contains(r#"id="recording" z-index="4" volumn="53""#));
+        let project = fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap();
+        assert!(project.contains("https://avatar.example.test/second-0.mp4"));
+        assert!(project.contains(r#"offset="7""#));
+        assert!(project.contains("<scale>1</scale>"));
+        let restored =
+            save_interview_mode(&fixture.root, &fixture.project, "group", 0, "original").unwrap();
+        assert_eq!(
+            segment_media(&restored, 0)[1].1,
+            "https://original.example.test/v1.mp4?a=1&b=2"
+        );
+        let project = fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap();
+        assert!(project.contains("https://original.example.test/v1.mp4?a=1&amp;b=2"));
+        assert!(!project.contains("https://avatar.example.test/second-0.mp4"));
+        assert_eq!(
+            fs::read_to_string(fixture.base.join("template/122/template.xml")).unwrap(),
+            original
+        );
+        assert!(save_interview_avatar(
+            &fixture.root,
+            &fixture.base.join("template/122"),
+            &avatar_patch(0, "https://avatar.example.test", true)
+        )
+        .is_err());
+        assert!(save_interview_mode(
+            &fixture.root,
+            &fixture.base.join("template/122"),
+            "group",
+            0,
+            "original"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn empty_original_paths_can_be_backed_up_and_restored_including_project_overrides() {
+        let fixture = interview_fixture(INTERVIEW_XML);
+        let avatar = save_interview_avatar(
+            &fixture.root,
+            &fixture.project,
+            &avatar_patch(0, "https://avatar.example.test", true),
+        )
+        .unwrap();
+        for media in segment_media(&avatar, 0) {
+            assert_eq!(media.2.as_deref(), Some(""));
+        }
+        let original =
+            save_interview_mode(&fixture.root, &fixture.project, "group", 0, "original").unwrap();
+        for media in segment_media(&original, 0) {
+            assert!(media.1.is_empty());
+            assert!(media.2.unwrap().contains("avatar.example.test"));
+        }
+        let project = fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap();
+        assert!(!project.contains("https://avatar.example.test"));
+        let project_asset = super::super::find_xml_start_tags(&project, "asset")
+            .into_iter()
+            .find(|tag| super::super::xml_attribute_value(tag, "id").as_deref() == Some("video-1"))
+            .unwrap();
+        assert_eq!(
+            super::super::xml_attribute_value(&project_asset, "filepath").as_deref(),
+            Some("")
+        );
+    }
+
+    #[test]
+    fn importing_new_interview_sources_resets_avatar_backups_and_preview_modes() {
+        let original = patch_interview_xml(
+            INTERVIEW_XML,
+            &interview_patch("https://original.example.test"),
+        )
+        .unwrap();
+        let first = patch_interview_avatar_xml(
+            &original,
+            &avatar_patch(0, "https://avatar1.example.test", true),
+        )
+        .unwrap();
+        let both = patch_interview_avatar_xml(
+            &first,
+            &avatar_patch(1, "https://avatar2.example.test", true),
+        )
+        .unwrap();
+        let replaced =
+            patch_interview_xml(&both, &interview_patch("https://replacement.example.test"))
+                .unwrap();
+        assert!(!replaced.contains("backup="));
+        assert!(!replaced.contains("preview-mode="));
+        assert!(!replaced.contains("avatar1.example.test"));
+        assert!(!replaced.contains("avatar2.example.test"));
+        let avatar = patch_interview_avatar_xml(
+            &replaced,
+            &avatar_patch(0, "https://avatar3.example.test", true),
+        )
+        .unwrap();
+        for media in segment_media(&avatar, 0) {
+            assert!(media.2.unwrap().contains("replacement.example.test"));
+        }
+    }
+
     #[test]
     fn fills_interview_by_asset_id_without_changing_timing_volumes_or_ordinary_assets() {
         let updated = patch_interview_xml(
@@ -1166,6 +1931,102 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.base);
         }
+    }
+
+    #[test]
+    fn renames_only_the_project_template_name_and_preserves_all_other_xml() {
+        let xml = XML.replace(
+            "<template id=\"demo\">",
+            "<template id=\"random-id\" name=\"旧工程\" version=\"1.0\" timeunit=\"millisecond\">",
+        );
+        let fixture = Fixture::new(&xml);
+        let updated = rename_template(&fixture.root, "122", "723", "采访 \"宝贝\" & <未来>")
+            .unwrap()
+            .unwrap();
+        let expected = xml.replace(
+            "name=\"旧工程\"",
+            "name=\"采访 &quot;宝贝&quot; &amp; &lt;未来&gt;\"",
+        );
+        assert_eq!(updated, expected);
+        assert_eq!(
+            parse(&updated).unwrap().attr("name"),
+            "采访 \"宝贝\" & <未来>"
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+            expected
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.base.join("template/122/template.xml")).unwrap(),
+            xml
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap(),
+            "<project />"
+        );
+        assert_eq!(
+            fs::read_dir(&fixture.project).unwrap().count(),
+            2,
+            "no temporary rename files remain"
+        );
+    }
+
+    #[test]
+    fn finds_a_unique_project_without_template_id_and_does_not_recreate_deleted_projects() {
+        let fixture = Fixture::new(XML);
+        let updated = rename_template(&fixture.root, "", "723", "新工程")
+            .unwrap()
+            .unwrap();
+        assert_eq!(parse(&updated).unwrap().attr("name"), "新工程");
+        assert!(rename_template(&fixture.root, "122", "999", "不存在的工程")
+            .unwrap()
+            .is_none());
+        assert!(!fixture.root.join("122-999").exists());
+        fs::create_dir(fixture.root.join("26-723")).unwrap();
+        assert!(rename_template(&fixture.root, "", "723", "不能猜测").is_err());
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+            updated
+        );
+    }
+
+    #[test]
+    fn invalid_rename_ids_empty_names_and_broken_xml_leave_the_project_unchanged() {
+        let fixture = Fixture::new(XML);
+        for (template_id, project_id, name) in [
+            ("../template/122", "723", "bad"),
+            ("122", "../723", "bad"),
+            ("122", "", "bad"),
+            ("122", "723", "  "),
+            ("..", "723", "bad"),
+        ] {
+            assert!(rename_template(&fixture.root, template_id, project_id, name).is_err());
+        }
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+            XML
+        );
+        let invalid = "<template id=\"broken\"><video>";
+        fs::write(fixture.project.join("template.xml"), invalid).unwrap();
+        assert!(rename_template(&fixture.root, "122", "723", "拒绝损坏XML").is_err());
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+            invalid
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_rename_rejects_symlinks_to_original_templates_or_other_projects() {
+        use std::os::unix::fs::symlink;
+        let fixture = Fixture::new(XML);
+        let original = fixture.base.join("template/122/template.xml");
+        fs::remove_file(fixture.project.join("template.xml")).unwrap();
+        symlink(&original, fixture.project.join("template.xml")).unwrap();
+        assert!(rename_template(&fixture.root, "122", "723", "不能改原模板").is_err());
+        assert_eq!(fs::read_to_string(&original).unwrap(), XML);
+        symlink(&fixture.project, fixture.root.join("26-999")).unwrap();
+        assert!(rename_template(&fixture.root, "26", "999", "不能改别的工程").is_err());
     }
 
     #[test]
