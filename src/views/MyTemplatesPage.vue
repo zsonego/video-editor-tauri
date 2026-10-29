@@ -5,6 +5,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import logoImage from '../assets/logo.png';
 import AccountCenterMenu from '../components/AccountCenterMenu.vue';
 import AppIcon from '../components/AppIcon.vue';
+import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
 import { submitLocalTemplate } from '../api/templateUpload';
 import { queryMyTemplates } from '../api/template';
 import { systemMessage } from '../utils/message';
@@ -218,16 +219,25 @@ onMounted(() => {
         class="flex items-center px-6 gap-4 overflow-visible no-scrollbar border-b-2 border-white/10 h-16"
       >
         <div class="flex items-center gap-4 shrink-0">
-          <img
-            alt="艾咔"
-            class="h-10 w-auto object-contain cursor-pointer select-none"
-            :src="logoImage"
-            @click="goHome"
-          />
+          <template v-if="!IS_CUSTOM_DEPLOY">
+            <img
+              alt="艾咔"
+              class="h-10 w-auto object-contain cursor-pointer select-none"
+              :src="logoImage"
+              @click="goHome"
+            />
+            <h1
+              class="font-display text-[26px] font-bold tracking-tight text-on-surface whitespace-nowrap"
+            >
+              艾咔· <span class="text-electric-blue font-black">专业版</span>
+            </h1>
+          </template>
           <h1
-            class="font-display text-[26px] font-bold tracking-tight text-on-surface whitespace-nowrap"
+            v-else
+            class="font-display text-[26px] font-bold tracking-tight text-on-surface whitespace-nowrap cursor-pointer select-none"
+            @click="goHome"
           >
-            艾咔· <span class="text-electric-blue font-black">专业版</span>
+            视频编辑系统
           </h1>
         </div>
         <div

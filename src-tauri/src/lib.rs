@@ -2030,12 +2030,13 @@ fn composer_step_status(step: i32) -> &'static str {
         1 => "美颜处理",
         2 => "预处理片段",
         3 => "合成画中画",
-        4 => "合并转场",
-        5 => "构建最终视频",
-        6 => "添加字幕",
-        7 => "混流音频",
-        8 => "叠加水印",
-        9 => "合成完成",
+        4 => "应用 clip 内特效",
+        5 => "合并转场",
+        6 => "构建最终视频",
+        7 => "添加字幕",
+        8 => "混流音频",
+        9 => "叠加水印",
+        10 => "合成完成",
         _ => "正在合成视频...",
     }
 }
@@ -9594,6 +9595,7 @@ mod tests {
             "美颜处理",
             "预处理片段",
             "合成画中画",
+            "应用 clip 内特效",
             "合并转场",
             "构建最终视频",
             "添加字幕",
@@ -9606,7 +9608,7 @@ mod tests {
             assert_eq!(composer_step_status(step as i32), status);
         }
         assert_eq!(composer_step_status(-1), "正在合成视频...");
-        assert_eq!(composer_step_status(10), "正在合成视频...");
+        assert_eq!(composer_step_status(11), "正在合成视频...");
     }
 
     #[test]

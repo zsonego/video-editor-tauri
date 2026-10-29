@@ -17,6 +17,7 @@ import boxImage from '../assets/box.png';
 import logoImage from '../assets/logo1.png';
 import userAgreementText from '../assets/user-agreement.txt?raw';
 import AppIcon from '../components/AppIcon.vue';
+import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
 
 const emit = defineEmits(['login']);
 
@@ -593,7 +594,13 @@ onMounted(() => {
       </div>
 
       <div class="login-card-wrap">
-        <img :src="logoImage" alt="AICUT" class="login-brand-logo" />
+        <img
+          v-if="!IS_CUSTOM_DEPLOY"
+          :src="logoImage"
+          alt="AICUT"
+          class="login-brand-logo"
+        />
+        <h1 v-else class="login-brand-title">视频编辑系统</h1>
         <div
           class="login-card"
           :style="{ backgroundImage: `url(${boxImage})` }"
@@ -1578,6 +1585,21 @@ onMounted(() => {
   height: auto;
   margin-bottom: 8px;
   object-fit: contain;
+}
+
+.login-brand-title {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 8px;
+  color: #d9e2ff;
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .login-card {
