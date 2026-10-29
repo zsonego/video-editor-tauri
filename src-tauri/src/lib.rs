@@ -8425,15 +8425,12 @@ fn get_terminal_info() -> Result<TerminalInfo, String> {
     }
 }
 
-/// 临时：把升级流程写入桌面 aicut-update.log（正式版删除）
+/// 把升级流程写入应用日志（Windows: %LOCALAPPDATA%\aicut\logs\app.log）
 #[tauri::command]
 fn append_update_log(message: String) -> Result<String, String> {
-    let dir = dirs::desktop_dir()
-        .or_else(dirs::home_dir)
-        .ok_or_else(|| "找不到桌面目录".to_string())?;
-    let path = dir.join("aicut-update.log");
+    let path = aicut_log_file_path()?;
     let line = format!(
-        "[{}] {}\n",
+        "{} [INFO] {}\n",
         Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
         message
     );

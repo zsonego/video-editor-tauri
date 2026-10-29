@@ -302,7 +302,7 @@ function describeUpdateUrl(url) {
   }
 }
 
-/** 临时：升级流程日志（控制台 + 桌面 aicut-update.log），正式版删除 */
+/** 升级流程日志：控制台 + 应用日志 app.log（可用 UPDATE_DEBUG_LOG_ENABLED 关闭） */
 async function updateLog(message) {
   console.info('[app-update]', message);
   if (!UPDATE_DEBUG_LOG_ENABLED || !window.__TAURI_INTERNALS__) {
