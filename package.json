@@ -1,7 +1,7 @@
 {
   "name": "video-editor-tauri",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,12 +9,14 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "start": "tauri dev",
+    "start:local": "tauri dev --config src-tauri/tauri.local.conf.json",
     "build:icon": "tauri icon ./app-icon.png",
     "build:dylibs": "node scripts/prepare-macos-dylibs.mjs",
     "prebuild:dmg": "npm run build:dylibs",
     "build:dmg": "tauri build --config src-tauri/tauri.dmg.conf.json --target aarch64-apple-darwin --bundles dmg",
     "prebuild:mas:app": "npm run build:dylibs",
     "build:win": "tauri build --config src-tauri/tauri.windows.conf.json --bundles nsis",
+    "build:win:local": "tauri build --config src-tauri/tauri.windows.conf.json --config src-tauri/tauri.local.conf.json --bundles nsis",
     "build:mas:app": "tauri build --config src-tauri/tauri.appstore.conf.json --target aarch64-apple-darwin --bundles app",
     "build:mas:pkg": "npm run build:mas:app && node scripts/package-mas-pkg.mjs"
   },
@@ -23,6 +25,7 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-updater": "^2.12.0",
     "axios": "^1.16.1",
     "fabric": "^7.4.0",
     "vue": "^3.5.13",
