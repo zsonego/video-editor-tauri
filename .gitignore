@@ -27,3 +27,7 @@ video-editor-v4
 *.njsproj
 *.sln
 *.sw?
+
+# Tauri 更新签名私钥（不要提交）
+aicut-updater.key
+aicut-updater.key.pub
