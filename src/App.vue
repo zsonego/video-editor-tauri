@@ -36,6 +36,7 @@ import {
   refreshStoredUploadBuckets,
 } from './utils/uploadBuckets';
 import { refreshComposerBeautyPresets } from './utils/beautyPresets';
+import { reportUpgradeIfNeeded } from './utils/upgradeReport';
 
 const router = useRouter();
 // Decide storage cleanup before mounting any route (including login). A low-space
@@ -250,6 +251,7 @@ onMounted(async () => {
     return;
   }
   void refreshStartupPermissions();
+  void reportUpgradeIfNeeded();
   window.addEventListener('aicut:check-update', handleManualUpdateCheck);
 });
 
@@ -278,6 +280,7 @@ function handleLoginSuccess() {
 
   router.replace(redirect);
   void runAppUpdateCheck();
+  void reportUpgradeIfNeeded();
 }
 
 const UPDATE_DEBUG_LOG_ENABLED = true;
