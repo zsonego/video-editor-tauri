@@ -8427,6 +8427,12 @@ fn get_terminal_info() -> Result<TerminalInfo, String> {
 
 /// 把升级流程写入应用日志（Windows: %LOCALAPPDATA%\aicut\logs\app.log）
 #[tauri::command]
+fn quit_app(app: AppHandle) {
+    app_log_info("[app] quit requested");
+    app.exit(0);
+}
+
+#[tauri::command]
 fn append_update_log(message: String) -> Result<String, String> {
     let path = aicut_log_file_path()?;
     let line = format!(
@@ -8767,6 +8773,7 @@ pub fn run() {
             delete_project_workspaces,
             get_machine_code,
             get_terminal_info,
+            quit_app,
             append_update_log,
             app_updater::updater_cached_info,
             app_updater::updater_download,

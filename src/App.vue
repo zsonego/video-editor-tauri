@@ -1,7 +1,6 @@
 <script setup>
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { getFileDownloadUrl } from './api/file';
@@ -724,9 +723,9 @@ async function handleUpdateRetry() {
 async function handleUpdateExit() {
   await updateLog('用户选择退出客户端');
   try {
-    await getCurrentWindow().close();
+    await invoke('quit_app');
   } catch (error) {
-    console.warn('[app-update] 关闭客户端失败:', error);
+    console.warn('[app-update] 退出客户端失败:', error);
     window.close();
   }
 }
