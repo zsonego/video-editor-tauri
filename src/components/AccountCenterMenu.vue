@@ -295,6 +295,24 @@ function currentTerminalKey() {
   return 'linux';
 }
 
+function isNewerVersion(left, right) {
+  const a = String(left || '')
+    .split('.')
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const b = String(right || '')
+    .split('.')
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) {
+      return x > y;
+    }
+  }
+  return false;
+}
+
 async function loadChangelog() {
   if (changelogLoading.value) {
     return;
@@ -327,8 +345,11 @@ async function loadChangelog() {
         ([key]) => String(key).toLowerCase() === terminal,
       )?.[1] ||
       null;
-    changelogVersion.value = String(detail?.latestVersion || version);
-    changelogContent.value = String(detail?.changelog || '').trim();
+    const latestVersion = String(detail?.latestVersion || version);
+    changelogVersion.value = latestVersion;
+    changelogContent.value = isNewerVersion(version, latestVersion)
+      ? ''
+      : String(detail?.changelog || '').trim();
   } catch (error) {
     console.warn('[changelog] 加载更新说明失败:', error);
     changelogVersion.value = appVersion.value;
@@ -434,7 +455,7 @@ function checkUpdateNow() {
               <h1>更新日志</h1>
               <h4>当前版本</h4>
               <p>v{{ appVersion || '-' }}</p>
-              <template v-if="changelogVersion && changelogVersion !== appVersion">
+              <template v-if="changelogVersion && isNewerVersion(changelogVersion, appVersion)">
                 <h4>最新版本</h4>
                 <p>v{{ changelogVersion }}</p>
               </template>
