@@ -50,7 +50,15 @@ fn cache_dir() -> Result<PathBuf, String> {
 }
 
 fn installer_file_name(version: &str) -> String {
-    format!("aicut_{version}_x64-setup.exe")
+    // macOS 的更新产物是 Tauri 生成的 aicut.app.tar.gz
+    #[cfg(target_os = "macos")]
+    {
+        format!("aicut_{version}_aarch64.app.tar.gz")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        format!("aicut_{version}_x64-setup.exe")
+    }
 }
 
 fn read_manifest(dir: &Path) -> Option<CachedUpdateManifest> {
@@ -90,7 +98,11 @@ fn remove_stale_installers(dir: &Path, keep_file_name: &str) {
         if name == keep_file_name || name == format!("{keep_file_name}.part") {
             continue;
         }
-        if name.starts_with("aicut_") && (name.ends_with(".exe") || name.ends_with(".part")) {
+        if name.starts_with("aicut_")
+            && (name.ends_with(".exe")
+                || name.ends_with(".app.tar.gz")
+                || name.ends_with(".part"))
+        {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -248,7 +260,7 @@ pub async fn updater_download(
     })
 }
 
-/// 使用磁盘缓存的安装包启动安装（Windows 会退出当前进程）。
+/// 使用磁盘缓存的安装包启动安装（Windows 会退出当前进程，macOS 安装后重启客户端）。
 #[tauri::command]
 pub async fn updater_install_cached(
     app: AppHandle,
@@ -297,7 +309,18 @@ pub async fn updater_install_cached(
     ));
     update
         .install(&bytes)
-        .map_err(|error| format!("启动安装程序失败：{error}"))
+        .map_err(|error| format!("启动安装程序失败：{error}"))?;
+
+    // Windows 上 install() 会退出当前进程并由安装器重新拉起；
+    // macOS 上只替换磁盘上的 .app，必须自己重启才能运行新版本。
+    #[cfg(target_os = "macos")]
+    {
+        crate::app_log_info("[app-update] macOS 安装完成，重启客户端");
+        app.restart();
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    Ok(())
 }
 
 /// 清理已经安装完成的旧缓存，避免安装包一直占磁盘。
