@@ -1,8 +1,15 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
+import {
+  clearUpdateSnooze,
+  getUpdateMode,
+  setUpdateMode,
+} from '../utils/updatePreference';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { getUserInfo, logoutUser, resetPassword } from '../api/user';
+import { getServerVersionInfo } from '../api/version';
 import { systemMessage } from '../utils/message';
 import { setCurrentPermissions } from '../utils/permissions';
 import AppIcon from './AppIcon.vue';
@@ -27,6 +34,11 @@ const passwordSubmitting = ref(false);
 const helpGuideDownloading = ref(false);
 const logoutSubmitting = ref(false);
 const profileRevision = ref(0);
+const appVersion = ref('');
+const changelogVersion = ref('');
+const changelogContent = ref('');
+const changelogLoading = ref(false);
+const updateMode = ref(getUpdateMode());
 const passwordForm = reactive({
   oldPassword: '',
   newPassword: '',
@@ -200,7 +212,16 @@ async function submitPasswordReset() {
 function showHelp() {
   closeMenu();
   helpVisible.value = true;
+  if (activeHelpTab.value === 'changelog') {
+    loadChangelog();
+  }
 }
+
+watch(activeHelpTab, (tab) => {
+  if (tab === 'changelog') {
+    loadChangelog();
+  }
+});
 
 async function downloadHelpGuide() {
   if (helpGuideDownloading.value) return;
@@ -248,8 +269,107 @@ async function confirmLogout() {
   }
 }
 
-onMounted(() => document.addEventListener('pointerdown', closeMenu));
+onMounted(() => {
+  document.addEventListener('pointerdown', closeMenu);
+  loadAppVersion();
+});
 onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
+
+async function loadAppVersion() {
+  try {
+    appVersion.value = await getVersion();
+  } catch (error) {
+    console.warn('[app-version] 获取客户端版本失败:', error);
+    appVersion.value = '';
+  }
+}
+
+function currentTerminalKey() {
+  const userAgent = window.navigator?.userAgent || '';
+  if (/Mac/i.test(userAgent)) {
+    return 'mac';
+  }
+  if (/Win/i.test(userAgent)) {
+    return 'windows';
+  }
+  return 'linux';
+}
+
+function isNewerVersion(left, right) {
+  const a = String(left || '')
+    .split('.')
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const b = String(right || '')
+    .split('.')
+    .map((part) => Number.parseInt(part, 10) || 0);
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i += 1) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) {
+      return x > y;
+    }
+  }
+  return false;
+}
+
+async function loadChangelog() {
+  if (changelogLoading.value) {
+    return;
+  }
+  changelogLoading.value = true;
+  try {
+    const version = appVersion.value || (await getVersion());
+    appVersion.value = version;
+    const stored = getStoredUserInfo();
+    const profile = getStoredUserProfile();
+    const userId = stored.userId || profile.userId || '';
+    if (!version || !userId) {
+      changelogVersion.value = version;
+      changelogContent.value = '';
+      return;
+    }
+    const terminal = currentTerminalKey();
+    const payload = await getServerVersionInfo({
+      terminal,
+      userId,
+      // Help center only needs the release notes. A high version avoids
+      // grey-release gating blanking the changelog for this user.
+      currentVersion: '999.999.999',
+    });
+    const updates = payload?.updates || payload?.data?.updates || {};
+    const detail =
+      updates[terminal] ||
+      updates[terminal.toUpperCase()] ||
+      Object.entries(updates).find(
+        ([key]) => String(key).toLowerCase() === terminal,
+      )?.[1] ||
+      null;
+    const latestVersion = String(detail?.latestVersion || version);
+    changelogVersion.value = latestVersion;
+    changelogContent.value = isNewerVersion(version, latestVersion)
+      ? ''
+      : String(detail?.changelog || '').trim();
+  } catch (error) {
+    console.warn('[changelog] 加载更新说明失败:', error);
+    changelogVersion.value = appVersion.value;
+    changelogContent.value = '';
+  } finally {
+    changelogLoading.value = false;
+  }
+}
+
+function saveUpdateMode() {
+  setUpdateMode(updateMode.value);
+  clearUpdateSnooze();
+  systemMessage.success('更新设置已保存，下次检查更新时生效');
+}
+
+function checkUpdateNow() {
+  clearUpdateSnooze();
+  window.dispatchEvent(new CustomEvent('aicut:check-update'));
+  systemMessage.info('正在检查更新…');
+}
 </script>
 
 <template>
@@ -310,7 +430,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
         </header>
         <div class="flex-1 flex overflow-hidden">
           <aside class="account-help-nav">
-            <button v-for="tab in [{ id: 'guide', icon: 'explore', label: '使用指南' }, { id: 'faq', icon: 'quiz', label: '常见问题' }, { id: 'changelog', icon: 'history', label: '更新日志' }]" :key="tab.id" type="button" :class="{ active: activeHelpTab === tab.id }" @click="activeHelpTab = tab.id">
+            <button v-for="tab in [{ id: 'guide', icon: 'explore', label: '使用指南' }, { id: 'faq', icon: 'quiz', label: '常见问题' }, { id: 'changelog', icon: 'history', label: '更新日志' }, { id: 'update', icon: 'settings', label: '更新设置' }]" :key="tab.id" type="button" :class="{ active: activeHelpTab === tab.id }" @click="activeHelpTab = tab.id">
               <AppIcon :name="tab.icon" :size="20" /><span>{{ tab.label }}</span>
             </button>
           </aside>
@@ -330,10 +450,37 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
               <h4>时间滑块有什么作用？</h4>
               <p>时间滑块用于选择素材在原视频中的起始片段，工程文件会同步记录偏移时间。</p>
             </div>
-            <div v-else class="account-help-copy">
+            <div v-else-if="activeHelpTab === 'changelog'" class="account-help-copy">
               <h1>更新日志</h1>
               <h4>当前版本</h4>
-              <p>优化模板素材导入、时间轴偏移、工程创建和导出流程。</p>
+              <p>v{{ appVersion || '-' }}</p>
+              <template v-if="changelogVersion && isNewerVersion(changelogVersion, appVersion)">
+                <h4>最新版本</h4>
+                <p>v{{ changelogVersion }}</p>
+              </template>
+              <h4>更新内容</h4>
+              <p v-if="changelogLoading">正在加载更新说明...</p>
+              <p v-else-if="changelogContent" class="account-changelog-text">{{ changelogContent }}</p>
+              <p v-else>暂无更新说明</p>
+            </div>
+            <div v-else class="account-help-copy">
+              <h1>更新设置</h1>
+              <p>强制升级不受此设置影响，必须安装完成才能继续使用。</p>
+              <label class="account-update-option">
+                <input v-model="updateMode" type="radio" value="prompt" @change="saveUpdateMode" />
+                <span>仅提示更新，不自动下载</span>
+              </label>
+              <label class="account-update-option">
+                <input v-model="updateMode" type="radio" value="download" @change="saveUpdateMode" />
+                <span>自动下载，下载完成后提示安装</span>
+              </label>
+              <label class="account-update-option">
+                <input v-model="updateMode" type="radio" value="auto" @change="saveUpdateMode" />
+                <span>自动下载并自动安装</span>
+              </label>
+              <button class="account-update-check" type="button" @click="checkUpdateNow">立即检查更新</button>
+              <p>自动下载模式下，点「稍后」后同一版本不再自动下载；需要安装时点「立即检查更新」。切换上面的选项也会清除稍后记录。</p>
+              <p>当前版本 v{{ appVersion || '-' }}，设置会在下次检查更新时生效。</p>
             </div>
             <button class="account-help-download" type="button" :disabled="helpGuideDownloading" @click="downloadHelpGuide">
               <AppIcon :name="helpGuideDownloading ? 'progress_activity' : 'download'" :size="22" :class="{ spinning: helpGuideDownloading }" />
@@ -355,6 +502,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
           <div><span>昵称</span><strong>{{ accountVersionName }}</strong></div>
           <div><span>所属租户</span><strong class="text-electric-blue">{{ accountTenantName }}</strong></div>
           <div><span>剩余积分</span><strong class="account-balance">{{ accountBalance }} <small>pts</small></strong></div>
+          <div><span>客户端版本</span><strong>v{{ appVersion || '-' }}</strong></div>
         </div>
         <button class="account-close-button" type="button" @click="profileVisible = false">关闭</button>
       </section>
@@ -407,6 +555,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
 .account-help-copy h1 { margin: 0 0 24px; color: white; font-size: 30px; font-weight: 900; }
 .account-help-copy h4 { margin: 24px 0 8px; color: #4a8eff; font-weight: 700; }
 .account-help-copy p, .account-form-modal p { color: #aeb7cb; font-size: 13px; line-height: 1.7; }
+.account-changelog-text { white-space: pre-wrap; word-break: break-word; }
 .account-help-download { position: absolute; right: 48px; bottom: 48px; display: flex; align-items: center; gap: 8px; padding: 12px 24px; color: white; border-radius: 999px; background: #4a8eff; font-weight: 900; }
 .account-profile-modal, .account-form-modal { position: relative; width: min(448px, calc(100vw - 32px)); padding: 32px; color: white; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: #1a2237; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
 .account-modal-close { position: absolute; top: 16px; right: 16px; }
@@ -427,6 +576,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeMenu));
 .account-danger-button { color: white; background: #ec4034; }
 .account-close-button { color: #aeb7cb; background: rgba(255,255,255,.05); }
 .account-logout-icon { color: #ec4034; background: rgba(236,64,52,.08); border: 1px solid rgba(255,255,255,.1); }
+.account-update-option { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: #c9d2e3; font-size: 13px; cursor: pointer; }
+.account-update-option input { accent-color: #4a8eff; }
+.account-update-check { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: #4a8eff; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.account-update-check:hover { background: #6a9dff; }
 .spinning { animation: account-spin .8s linear infinite; }
 @keyframes account-spin { to { transform: rotate(360deg); } }
 @media (max-width: 700px) { .account-help-nav { width: 170px; } .account-help-content { padding: 24px; } }

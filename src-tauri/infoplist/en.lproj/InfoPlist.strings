@@ -1,2 +1,1 @@
-"CFBundleDisplayName" = "艾咔";
-"CFBundleName" = "艾咔";
+/* Inherit CFBundleDisplayName and CFBundleName from the deployment's Info.plist. */

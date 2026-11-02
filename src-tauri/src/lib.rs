@@ -25,6 +25,7 @@ use std::{
 };
 use tauri::{utils::config::Color, AppHandle, Emitter, Manager, State, WindowEvent};
 
+mod app_updater;
 mod project_audio;
 mod storage_cleanup;
 
@@ -8930,6 +8931,32 @@ fn get_terminal_info() -> Result<TerminalInfo, String> {
     }
 }
 
+/// 把升级流程写入应用日志（Windows: %LOCALAPPDATA%\aicut\logs\app.log）
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app_log_info("[app] quit requested");
+    app.exit(0);
+}
+
+#[tauri::command]
+fn append_update_log(message: String) -> Result<String, String> {
+    let path = aicut_log_file_path()?;
+    let line = format!(
+        "{} [INFO] {}\n",
+        Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+        message
+    );
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| error.to_string())?;
+    file.write_all(line.as_bytes())
+        .map_err(|error| error.to_string())?;
+    file.flush().ok();
+    Ok(path.display().to_string())
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 enum MacMenuLanguage {
@@ -9139,7 +9166,8 @@ fn build_macos_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<taur
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
 
     #[cfg(target_os = "macos")]
     let builder = builder.menu(build_macos_menu);
@@ -9251,7 +9279,13 @@ pub fn run() {
             delete_project_asset_files,
             delete_project_workspaces,
             get_machine_code,
-            get_terminal_info
+            get_terminal_info,
+            quit_app,
+            append_update_log,
+            app_updater::updater_cached_info,
+            app_updater::updater_download,
+            app_updater::updater_install_cached,
+            app_updater::updater_prune_cache
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

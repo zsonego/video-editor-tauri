@@ -1,0 +1,14 @@
+{
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdEMDYwNjM4ODIzQTU4QUEKUldTcVdEcUNPQVlHZmFlZHg2UWVsN1RZYjY3Q0ZlVTNUTENUbmhxbDgwN2tPQWtsVVFCMm1BcC8K",
+      "endpoints": [
+        "http://192.168.0.245:8080/SparkleComm/download/tauri/{{target}}?currentVersion={{current_version}}"
+      ],
+      "dangerousInsecureTransportProtocol": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
