@@ -3027,14 +3027,15 @@ function parseTemplateAssetProperties(xmlContent, assetId) {
 }
 
 function mergeProjectFileTransformValues(templateValues, projectFileValues) {
-  if (!projectFileValues) return templateValues;
   const baseValues = templateValues || createDefaultVideoTransformValues();
+  const transformValues =
+    projectFileValues || createDefaultVideoTransformValues();
   return {
     ...baseValues,
-    x: projectFileValues.x,
-    y: projectFileValues.y,
-    angle: projectFileValues.angle,
-    scale: projectFileValues.scale,
+    x: transformValues.x,
+    y: transformValues.y,
+    angle: transformValues.angle,
+    scale: transformValues.scale,
   };
 }
 
