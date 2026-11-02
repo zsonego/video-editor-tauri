@@ -56,6 +56,7 @@ const route = useRoute();
 const router = useRouter();
 const CREATE_TEMPLATE_ENTRY_VISIBLE = false;
 const GLOBAL_TIMELINE_VISIBLE = false;
+const NEWBORN_TEMPLATE_CATEGORY_ID = 1;
 
 // 模板列表、收藏列表及请求状态。
 const categories = ref([]);
@@ -97,6 +98,7 @@ const templateDownloadTotalBytes = ref(0);
 const templateDownloadCancelRequested = ref(false);
 const activeDownloadId = ref('');
 const activeTemplateId = ref('');
+const activeTemplateIsNewborn = ref(false);
 const activeTemplateExportCredit = ref(0);
 const activeTemplateLocalInfo = ref(null);
 const LANDSCAPE_TEMPLATE_CANVAS = Object.freeze({
@@ -150,6 +152,7 @@ const activeTemplateResolution = computed(
     activeTemplateCanvas.value,
 );
 const originalTemplateXmlContent = ref('');
+const activeProjectFileXmlContent = ref('');
 const activeTemplateDemoSource = ref('');
 const activeProjectDir = ref('');
 const activeBackendProjectId = ref('');
@@ -455,6 +458,9 @@ const importOverwriteConfirmVisible = ref(false);
 const pendingImportSegment = ref(null);
 const importRepeatConfirmVisible = ref(false);
 const pendingRepeatImport = ref(null);
+const newbornBeautyConfirmVisible = ref(false);
+const newbornBeautyApplyAll = ref(false);
+const newbornBeautyConfirming = ref(false);
 const importProcessingVisible = ref(false);
 const importProcessingProgress = ref(0);
 const importProcessingStatus = ref('正在准备处理视频...');
@@ -469,6 +475,7 @@ let exportFinishedAudioBuffer = null;
 let exportFinishedAudioBufferLoading = null;
 let exportFinishedSoundKeepAlive = null;
 let projectPreviewProgressUnlisten = null;
+let pendingNewbornMaterialAction = null;
 let projectPreviewWindowWasFullscreen = false;
 let timelineMoveHandler = null;
 let timelineUpHandler = null;
@@ -1021,10 +1028,7 @@ const selectedClipTitle = computed(() => `${selectedVideoName.value}`);
 const selectedVideoTransform = computed(
   () => normalizeVideoTransformValues(
     videoTransformStateCache[selectedVideoKey.value] ||
-      parseTemplateAssetProperties(
-        activeTemplateLocalInfo.value?.xmlContent,
-        selectedVideoAssetId.value,
-      ),
+      getPersistedAssetTransformValues(selectedVideoAssetId.value),
   ),
 );
 const selectedVideoGeneratePath = computed(() =>
@@ -1072,12 +1076,15 @@ async function goHome() {
   exportModalVisible.value = false;
   defaultTemplateExportConfirmVisible.value = false;
   importOverwriteConfirmVisible.value = false;
+  resetNewbornBeautyConfirmation();
 
   activeTemplateName.value = '';
   activeTemplateId.value = '';
+  activeTemplateIsNewborn.value = false;
   activeTemplateExportCredit.value = 0;
   activeTemplateLocalInfo.value = null;
   originalTemplateXmlContent.value = '';
+  activeProjectFileXmlContent.value = '';
   activeTemplateSegments.value = [];
   activeTemplateDemoSource.value = '';
   activeProjectDir.value = '';
@@ -1122,6 +1129,7 @@ function openPreview(title, subtitle) {
   activeTemplateExportCredit.value = 0;
   activeTemplateLocalInfo.value = null;
   originalTemplateXmlContent.value = '';
+  activeProjectFileXmlContent.value = '';
   activeTemplateDemoSource.value = '';
   activeProjectDir.value = '';
   activeBackendProjectId.value = '';
@@ -1162,6 +1170,7 @@ function enterTemplatePreview(topic, templateId, localInfo) {
     : 0;
   activeTemplateLocalInfo.value = localInfo;
   originalTemplateXmlContent.value = localInfo.xmlContent || '';
+  activeProjectFileXmlContent.value = '';
   activeTemplateDemoSource.value = resolveTemplateVideoSource(demoPath);
   activeProjectDir.value = '';
   activeBackendProjectId.value = '';
@@ -1274,6 +1283,7 @@ async function openTemplatePreview(topic) {
   let downloadId = '';
 
   try {
+    const isNewbornTemplate = await getTemplateNewbornStatus(localTemplateId);
     const detailResponse = await getTemplateDetail({ templateId });
     if (
       detailResponse?.code !== undefined &&
@@ -1290,6 +1300,7 @@ async function openTemplatePreview(topic) {
     });
     if (cachedInfo) {
       enterTemplatePreview(topic, localTemplateId, cachedInfo);
+      activeTemplateIsNewborn.value = isNewbornTemplate;
       return;
     }
 
@@ -1335,6 +1346,7 @@ async function openTemplatePreview(topic) {
       98,
     );
     enterTemplatePreview(topic, localTemplateId, localInfo);
+    activeTemplateIsNewborn.value = isNewbornTemplate;
   } catch (error) {
     const message = error?.message || String(error || '');
     const isCanceled =
@@ -1651,6 +1663,13 @@ function applyActiveProjectTemplateXml(projectXml) {
   scheduleProjectTemplateUpdate(projectXml);
 }
 
+function applyActiveProjectXmlUpdate(update) {
+  const templateXml = update?.templateXml || update?.projectXml || '';
+  const projectFileXml = update?.projectFileXml || '';
+  if (templateXml) applyActiveProjectTemplateXml(templateXml);
+  if (projectFileXml) activeProjectFileXmlContent.value = projectFileXml;
+}
+
 function flushPendingProjectTemplateUpdate() {
   if (projectUpdateTimer) {
     window.clearTimeout(projectUpdateTimer);
@@ -1736,6 +1755,7 @@ async function startEditing() {
         templateFilePath: workspace.templateFilePath,
         xmlContent: workspace.projectXml,
       };
+      activeProjectFileXmlContent.value = workspace.projectFileXml || '';
       scheduleProjectTemplateUpdate(workspace.projectXml);
     } catch (error) {
       systemMessage.error(error?.message || '项目目录创建失败');
@@ -1781,6 +1801,7 @@ async function handleSidebarBack() {
   if (currentViewState.value === 'import') {
     flushPendingProjectTemplateUpdate();
     activeProjectDir.value = '';
+    activeProjectFileXmlContent.value = '';
     activeBackendProjectId.value = '';
     activeProjectExported.value = false;
     activeProjectEditable.value = true;
@@ -2109,6 +2130,30 @@ function parseTemplateAssetProperties(xmlContent, assetId) {
       oneClickBeauty: readText('one_click_beauty', 'false') === 'true',
     },
   };
+}
+
+function mergeProjectFileTransformValues(templateValues, projectFileValues) {
+  if (!projectFileValues) return templateValues;
+  const baseValues = templateValues || createDefaultVideoTransformValues();
+  return {
+    ...baseValues,
+    x: projectFileValues.x,
+    y: projectFileValues.y,
+    angle: projectFileValues.angle,
+    scale: projectFileValues.scale,
+  };
+}
+
+function getPersistedAssetTransformValues(assetId) {
+  const templateValues = parseTemplateAssetProperties(
+    activeTemplateLocalInfo.value?.xmlContent,
+    assetId,
+  );
+  const projectFileValues = parseTemplateAssetProperties(
+    activeProjectFileXmlContent.value,
+    assetId,
+  );
+  return mergeProjectFileTransformValues(templateValues, projectFileValues);
 }
 
 function parseTemplateAssetGeneratePath(xmlContent, assetId) {
@@ -2508,6 +2553,7 @@ function clearProjectEditingState() {
   importOverwriteConfirmVisible.value = false;
   pendingRepeatImport.value = null;
   importRepeatConfirmVisible.value = false;
+  resetNewbornBeautyConfirmation();
   importProcessingVisible.value = false;
   importProcessingProgress.value = 0;
   importProcessingFileName.value = '';
@@ -2602,10 +2648,14 @@ function getCurrentAssetTransformValues(assetId, previousVideo = null) {
     activeTemplateLocalInfo.value?.xmlContent,
     normalizedAssetId,
   );
+  const persistedValues = getPersistedAssetTransformValues(normalizedAssetId);
   const values = normalizeVideoTransformValues(
-    liveValues || cachedValues || templateValues,
+    liveValues || cachedValues || persistedValues,
   );
   const beauty = { ...(values.beauty || {}) };
+  if (typeof templateValues?.beauty?.oneClickBeauty === 'boolean') {
+    beauty.oneClickBeauty = templateValues.beauty.oneClickBeauty;
+  }
   const lutStyle = String(beauty.lutStyle || 'none');
   beauty.lutFile = lutStyle === 'none' ? '' : LUT_FILE_BY_ID.get(lutStyle) || '';
 
@@ -2613,6 +2663,41 @@ function getCurrentAssetTransformValues(assetId, previousVideo = null) {
     ...values,
     beauty,
   };
+}
+
+function synchronizeOneClickBeautyState(enabled) {
+  const oneClickBeauty = Boolean(enabled);
+  for (const key of Object.keys(videoTransformStateCache)) {
+    const values = normalizeVideoTransformValues(videoTransformStateCache[key]);
+    videoTransformStateCache[key] = {
+      ...values,
+      beauty: {
+        ...values.beauty,
+        oneClickBeauty,
+      },
+    };
+  }
+
+  const selectedKey = selectedVideoKey.value;
+  if (selectedKey && !videoTransformStateCache[selectedKey]) {
+    const persistedValues = getPersistedAssetTransformValues(
+      selectedVideoAssetId.value,
+    );
+    if (persistedValues) {
+      videoTransformStateCache[selectedKey] = {
+        ...persistedValues,
+        beauty: {
+          ...persistedValues.beauty,
+          oneClickBeauty,
+        },
+      };
+    }
+  }
+
+  const selectedValues = videoTransformStateCache[selectedKey];
+  if (selectedValues && !selectedVideoPropertiesLocked.value) {
+    videoTransformerRef.value?.restoreProperties?.(selectedValues, false);
+  }
 }
 
 async function generateAndApplyImportedVideo(
@@ -2655,10 +2740,147 @@ async function generateAndApplyImportedVideo(
     properties: buildProjectAssetProperties(transformValues),
   });
   if (projectDir === activeProjectDir.value) {
-    applyActiveProjectTemplateXml(appliedResult.projectXml);
+    applyActiveProjectXmlUpdate(appliedResult);
   }
   importedVideo.generatePath = appliedResult.generatePath;
   onProgress?.(1, '当前视频处理完成');
+}
+
+function getAssetGeneratePathState(assetId) {
+  const templateGeneratePath = parseTemplateAssetGeneratePath(
+    activeTemplateLocalInfo.value?.xmlContent,
+    assetId,
+  );
+  const projectFileGeneratePath = parseTemplateAssetGeneratePath(
+    activeProjectFileXmlContent.value,
+    assetId,
+  );
+  const synchronized = Boolean(
+    templateGeneratePath &&
+      projectFileGeneratePath &&
+      normalizeComparablePath(templateGeneratePath) ===
+        normalizeComparablePath(projectFileGeneratePath),
+  );
+  return {
+    generatePath: synchronized ? templateGeneratePath : '',
+    synchronized,
+  };
+}
+
+function collectProjectMaterialPreprocessItems() {
+  const itemsByAssetId = new Map();
+
+  for (const segment of importSegments.value) {
+    const slotCount = Math.max(
+      Number(segment.count) || 0,
+      segment.videos?.length || 0,
+    );
+    for (let videoIndex = 0; videoIndex < slotCount; videoIndex += 1) {
+      const video = segment.videos?.[videoIndex] || null;
+      const assetId = String(
+        video?.assetId || segment.defaultAssets?.[videoIndex]?.id || '',
+      ).trim();
+      const label = video?.name || `${segment.name} 素材 ${videoIndex + 1}`;
+
+      if (!assetId) {
+        throw new Error(`素材“${label}”缺少 asset-id，无法生成整片视频`);
+      }
+
+      const generatePathState = getAssetGeneratePathState(assetId);
+      if (generatePathState.synchronized) {
+        if (video) video.generatePath = generatePathState.generatePath;
+        continue;
+      }
+
+      if (!video?.localPath) {
+        throw new Error(`素材“${label}”尚未导入，无法进行预处理`);
+      }
+
+      const existingItem = itemsByAssetId.get(assetId);
+      if (!existingItem || (!existingItem.video.localPath && video.localPath)) {
+        itemsByAssetId.set(assetId, {
+          assetId,
+          label,
+          video,
+        });
+      }
+    }
+  }
+
+  return Array.from(itemsByAssetId.values());
+}
+
+async function ensureAllMaterialVideosPreprocessed(onProgress) {
+  await flushSelectedVideoOffsetPersist();
+  await flushPendingAssetPropertyUpdates();
+
+  const items = collectProjectMaterialPreprocessItems();
+  const total = items.length;
+  if (total === 0) {
+    return { generatedCount: 0 };
+  }
+
+  for (const [index, item] of items.entries()) {
+    const reportProgress = (phase = 0, status = '') => {
+      const normalizedPhase = Math.min(1, Math.max(0, Number(phase) || 0));
+      onProgress?.({
+        completed: index,
+        current: index + 1,
+        total,
+        phase: normalizedPhase,
+        progress: (index + normalizedPhase) / total,
+        status,
+        video: item.video,
+      });
+    };
+
+    reportProgress(0, '正在准备素材');
+    try {
+      await generateAndApplyImportedVideo(
+        item.video,
+        getCurrentAssetTransformValues(item.assetId, item.video),
+        reportProgress,
+      );
+    } catch (error) {
+      throw new Error(
+        `素材“${item.label}”预处理失败：${error?.message || String(error || '未知错误')}`,
+      );
+    }
+
+    const generatePathState = getAssetGeneratePathState(item.assetId);
+    if (!generatePathState.synchronized) {
+      throw new Error(`素材“${item.label}”预处理完成，但未写入 generatepath`);
+    }
+    item.video.generatePath = generatePathState.generatePath;
+    reportProgress(1, '素材预处理完成');
+  }
+
+  return { generatedCount: total };
+}
+
+async function ensureAllMaterialVideosPreprocessedWithDialog() {
+  let processingDialogStarted = false;
+  try {
+    const result = await ensureAllMaterialVideosPreprocessed(
+      ({ current, total, phase, status, video }) => {
+        if (!processingDialogStarted) {
+          beginImportProcessing(total);
+          processingDialogStarted = true;
+        }
+        updateImportProcessing(
+          current - 1,
+          video?.name || '',
+          phase,
+          status || '正在预处理素材...',
+        );
+      },
+    );
+    if (processingDialogStarted) finishImportProcessing();
+    return result;
+  } catch (error) {
+    if (processingDialogStarted) failImportProcessing();
+    throw error;
+  }
 }
 
 async function pickVideoPaths(multiple) {
@@ -2674,6 +2896,70 @@ async function pickVideoPaths(multiple) {
 
   if (!selected) return [];
   return Array.isArray(selected) ? selected : [selected];
+}
+
+function resetNewbornBeautyConfirmation() {
+  newbornBeautyConfirmVisible.value = false;
+  newbornBeautyApplyAll.value = false;
+  newbornBeautyConfirming.value = false;
+  pendingNewbornMaterialAction = null;
+}
+
+function requestNewbornBeautyConfirmation(action) {
+  if (typeof action !== 'function') return;
+  if (!activeTemplateIsNewborn.value) {
+    return action();
+  }
+
+  pendingNewbornMaterialAction = action;
+  newbornBeautyApplyAll.value = false;
+  newbornBeautyConfirmVisible.value = true;
+}
+
+function cancelNewbornBeautyConfirmation() {
+  if (newbornBeautyConfirming.value) return;
+  resetNewbornBeautyConfirmation();
+}
+
+async function confirmNewbornBeautySelection() {
+  if (newbornBeautyConfirming.value) return;
+
+  const pendingAction = pendingNewbornMaterialAction;
+  if (typeof pendingAction !== 'function') {
+    resetNewbornBeautyConfirmation();
+    return;
+  }
+
+  newbornBeautyConfirming.value = true;
+  if (newbornBeautyApplyAll.value) {
+    try {
+      if (!activeProjectDir.value) {
+        throw new Error('当前工程目录不存在，无法应用一键美颜参数');
+      }
+      await flushPendingAssetPropertyUpdates();
+      const xmlUpdate = await invoke('update_project_one_click_beauty', {
+        projectDir: activeProjectDir.value,
+        enabled: true,
+      });
+      applyActiveProjectXmlUpdate(xmlUpdate);
+      synchronizeOneClickBeautyState(true);
+    } catch (error) {
+      newbornBeautyConfirming.value = false;
+      systemMessage.error(error?.message || '一键美颜参数应用失败');
+      return;
+    }
+  }
+
+  newbornBeautyConfirmVisible.value = false;
+  newbornBeautyApplyAll.value = false;
+  pendingNewbornMaterialAction = null;
+  try {
+    await pendingAction();
+  } catch (error) {
+    systemMessage.error(error?.message || '素材处理失败');
+  } finally {
+    newbornBeautyConfirming.value = false;
+  }
 }
 
 async function createImportedVideoFromPath(
@@ -2970,11 +3256,7 @@ async function executeOneClickImport(target, mode, filePaths, repeat = false) {
   }
 }
 
-async function openOneClickImportFilePicker(target, mode = 'overwrite') {
-  if (!activeProjectEditable.value) return;
-  const filePaths = await pickVideoPaths(true);
-  if (filePaths.length === 0) return;
-
+async function continueOneClickImportAfterSelection(target, mode, filePaths) {
   const slots = getOneClickImportSlots(target, mode);
   if (slots.length === 0) return;
 
@@ -2985,6 +3267,17 @@ async function openOneClickImportFilePicker(target, mode = 'overwrite') {
   }
 
   await executeOneClickImport(target, mode, filePaths);
+}
+
+async function openOneClickImportFilePicker(target, mode = 'overwrite') {
+  if (!activeProjectEditable.value) return;
+  const filePaths = await pickVideoPaths(true);
+  if (filePaths.length === 0) return;
+  if (getOneClickImportSlots(target, mode).length === 0) return;
+
+  await requestNewbornBeautyConfirmation(() =>
+    continueOneClickImportAfterSelection(target, mode, filePaths),
+  );
 }
 
 function requestOneClickImportTarget(target) {
@@ -3043,9 +3336,7 @@ async function resolveRepeatImport(shouldRepeat) {
 }
 
 // 替换单个已导入视频，同时清理被替换的工程素材文件。
-async function openReplaceFilePicker(segment, videoIndex) {
-  if (!activeProjectEditable.value) return;
-  const [filePath] = await pickVideoPaths(false);
+async function replaceVideoFromPath(segment, videoIndex, filePath) {
   const previousState = getSegmentImportState(segment.id);
 
   if (
@@ -3110,6 +3401,16 @@ async function openReplaceFilePicker(segment, videoIndex) {
 
   selectVideoForTimeline(replacementVideo, segment.name);
   finishImportProcessing();
+}
+
+async function openReplaceFilePicker(segment, videoIndex) {
+  if (!activeProjectEditable.value) return;
+  const [filePath] = await pickVideoPaths(false);
+  if (!filePath) return;
+
+  await requestNewbornBeautyConfirmation(() =>
+    replaceVideoFromPath(segment, videoIndex, filePath),
+  );
 }
 
 // 选择素材后恢复其时间线状态，播放指针始终从 0 秒开始。
@@ -3358,13 +3659,13 @@ function flushPendingAssetPropertyUpdates() {
       const [assetId, update] = pendingAssetPropertyUpdates.entries().next().value;
       pendingAssetPropertyUpdates.delete(assetId);
       try {
-        const projectXml = await invoke('update_project_asset_properties', {
+        const xmlUpdate = await invoke('update_project_asset_properties', {
           projectDir: update.projectDir,
           assetId: update.assetId,
           properties: update.properties,
         });
         if (update.projectDir === activeProjectDir.value) {
-          applyActiveProjectTemplateXml(projectXml);
+          applyActiveProjectXmlUpdate(xmlUpdate);
         }
       } catch (error) {
         console.error('[project] asset properties persist failed:', error);
@@ -3494,21 +3795,23 @@ async function handleSidebarVideoPreview() {
     return;
   }
 
-  projectPreviewVideoRef.value?.pause?.();
-  projectPreviewSource.value = '';
-  projectPreviewPaused.value = true;
-  projectPreviewCurrentTime.value = 0;
-  projectPreviewDuration.value = 0;
-  projectPreviewProgress.value = 0;
-  projectPreviewStatus.value = '正在准备预览...';
-  projectPreviewModalVisible.value = true;
   projectPreviewRunning.value = true;
-
-  const previewId = `composer-preview-${Date.now()}`;
+  let previewGenerationStarted = false;
 
   try {
-    await flushSelectedVideoOffsetPersist();
-    await flushPendingAssetPropertyUpdates();
+    await ensureAllMaterialVideosPreprocessedWithDialog();
+
+    projectPreviewVideoRef.value?.pause?.();
+    projectPreviewSource.value = '';
+    projectPreviewPaused.value = true;
+    projectPreviewCurrentTime.value = 0;
+    projectPreviewDuration.value = 0;
+    projectPreviewProgress.value = 0;
+    projectPreviewStatus.value = '正在生成整片预览...';
+    projectPreviewModalVisible.value = true;
+    previewGenerationStarted = true;
+
+    const previewId = `composer-preview-${Date.now()}`;
 
     projectPreviewProgressUnlisten?.();
     projectPreviewProgressUnlisten = await listen(
@@ -3543,10 +3846,13 @@ async function handleSidebarVideoPreview() {
     await nextTick();
     projectPreviewVideoRef.value?.load?.();
   } catch (error) {
-    projectPreviewProgress.value = 0;
-    projectPreviewStatus.value =
+    const errorMessage =
       error?.message || String(error || '整片预览生成失败');
-    systemMessage.error(projectPreviewStatus.value);
+    if (previewGenerationStarted) {
+      projectPreviewProgress.value = 0;
+      projectPreviewStatus.value = errorMessage;
+    }
+    systemMessage.error(errorMessage);
   } finally {
     projectPreviewRunning.value = false;
     projectPreviewProgressUnlisten?.();
@@ -3767,7 +4073,7 @@ async function handleApplyGeneratedVideo(values) {
       ),
     });
     if (projectDir === activeProjectDir.value) {
-      applyActiveProjectTemplateXml(result.projectXml);
+      applyActiveProjectXmlUpdate(result);
       if (assetId === selectedVideoAssetId.value) {
         beautyVideoPreviewOutputPath.value = result.generatePath;
         beautyVideoPreviewActive.value = true;
@@ -4069,16 +4375,13 @@ async function initializeProjectAssetProperties() {
 
       initializedAssetIds.add(assetId);
       const currentValues = normalizeVideoTransformValues(
-        parseTemplateAssetProperties(
-          activeTemplateLocalInfo.value?.xmlContent,
-          assetId,
-        ),
+        getPersistedAssetTransformValues(assetId),
       );
       const generatepath = parseTemplateAssetGeneratePath(
         activeTemplateLocalInfo.value?.xmlContent,
         assetId,
       );
-      const projectXml = await invoke('update_project_asset_properties', {
+      const xmlUpdate = await invoke('update_project_asset_properties', {
         projectDir: activeProjectDir.value,
         assetId,
         properties: {
@@ -4086,7 +4389,7 @@ async function initializeProjectAssetProperties() {
           ...(generatepath ? { generatepath } : {}),
         },
       });
-      applyActiveProjectTemplateXml(projectXml);
+      applyActiveProjectXmlUpdate(xmlUpdate);
       videoTransformStateCache[video.id] = currentValues;
     }
   }
@@ -4561,6 +4864,8 @@ async function openDraftProject(projectId) {
       throw new Error('工程详情缺少工程 ID 或模板 ID');
     }
 
+    const isNewbornTemplate = await getTemplateNewbornStatus(templateId);
+
     const workspace = await invoke('read_project_workspace', {
       projectId: String(detailProjectId),
       templateId: String(templateId),
@@ -4578,11 +4883,13 @@ async function openDraftProject(projectId) {
       String(detail.statusName || '').trim() === '已导出';
     editingFromDraftLibrary.value = true;
     activeTemplateId.value = String(templateId);
+    activeTemplateIsNewborn.value = isNewbornTemplate;
     originalTemplateXmlContent.value = '';
     activeTemplateExportCredit.value = Number(detail.exportCredit) || 0;
     activeTemplateName.value = detail.projectName || '未命名工程';
     previewTitle.value = activeTemplateName.value;
     activeProjectDir.value = workspace.projectDir || '';
+    activeProjectFileXmlContent.value = projectFileXml;
     activeTemplateLocalInfo.value = {
       templateDir: workspace.projectDir || '',
       templateFilePath: workspace.templateFilePath || '',
@@ -5168,6 +5475,9 @@ async function startExportProgress() {
   let unlistenProgress = null;
 
   try {
+    console.log('[export] preprocessing materials before compose');
+    await ensureAllMaterialVideosPreprocessedWithDialog();
+
     console.log('[export] recording project export before compose');
     const exportAllowed = await ensureProjectExportRecorded(
       exportSelectedPath.value,
@@ -5178,10 +5488,6 @@ async function startExportProgress() {
 
     exportState.value = 'progress';
     resetExportProgress();
-
-    console.log('[export] flushing timeline offset before compose');
-    await flushSelectedVideoOffsetPersist();
-    await flushPendingAssetPropertyUpdates();
 
     console.log('[export] listening composer progress:', exportId);
     unlistenProgress = await listen('composer-export-progress', (event) => {
@@ -5554,6 +5860,34 @@ function getStoredTenantId() {
 
 function getStoredUserId() {
   return getStoredUserInfo().userId || '';
+}
+
+async function getTemplateNewbornStatus(templateId) {
+  const normalizedTemplateId = String(templateId || '').trim();
+  if (!normalizedTemplateId) return false;
+
+  const response = await getTemplates({
+    favorite: '',
+    keyword: '',
+    pageNum: 1,
+    pageSize: 9999,
+    renter_id: getStoredTenantId(),
+    sortType: '',
+    templateCategoryId: NEWBORN_TEMPLATE_CATEGORY_ID,
+    userId: getStoredUserId(),
+  });
+  if (
+    response?.code !== undefined &&
+    ![0, 200].includes(Number(response.code))
+  ) {
+    throw new Error(response?.msg || '模板分类识别失败');
+  }
+
+  return getResponseList(response).some(
+    (template) =>
+      String(template?.templateId || template?.id || '').trim() ===
+      normalizedTemplateId,
+  );
 }
 
 function getCategoryId(category) {
@@ -7824,6 +8158,56 @@ onBeforeUnmount(() => {
                     @click="resolveRepeatImport(false)"
                   >
                     只导这些
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            class="fixed inset-0 z-[425] flex items-center justify-center"
+            :class="{ hidden: !newbornBeautyConfirmVisible }"
+          >
+            <div class="absolute inset-0 bg-black/50"></div>
+            <div
+              class="relative w-full max-w-sm bg-surface-container-highest rounded-2xl p-7 border border-white/10 shadow-2xl modal-pop-in"
+            >
+              <div class="flex flex-col gap-5">
+                <div class="text-center">
+                  <h3 class="text-lg font-black text-white mb-2">
+                    新生儿素材处理
+                  </h3>
+                  <p class="text-[12px] leading-5 text-on-surface-variant">
+                    确认后将继续导入并处理所选素材
+                  </p>
+                </div>
+                <label
+                  class="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-4 text-sm text-white cursor-pointer"
+                >
+                  <input
+                    v-model="newbornBeautyApplyAll"
+                    class="h-4 w-4 accent-electric-blue"
+                    type="checkbox"
+                    :disabled="newbornBeautyConfirming"
+                  />
+                  <span>是否对所有素材应用一键美颜参数</span>
+                </label>
+                <div class="grid grid-cols-2 gap-3 w-full">
+                  <button
+                    class="h-11 rounded-xl bg-white/5 text-on-surface-variant text-[13px] font-bold hover:bg-white/10 hover:text-white transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                    type="button"
+                    :disabled="newbornBeautyConfirming"
+                    @click="cancelNewbornBeautyConfirmation"
+                  >
+                    取消
+                  </button>
+                  <button
+                    class="h-11 rounded-xl bg-electric-blue text-white text-[13px] font-bold hover:brightness-110 transition-all active:scale-95 shadow-lg shadow-electric-blue/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    type="button"
+                    :disabled="newbornBeautyConfirming"
+                    @click="confirmNewbornBeautySelection"
+                  >
+                    {{ newbornBeautyConfirming ? '正在应用' : '确认' }}
                   </button>
                 </div>
               </div>

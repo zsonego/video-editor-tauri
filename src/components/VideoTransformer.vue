@@ -288,7 +288,7 @@ function resetBeauty() {
   emitTransform('beauty');
 }
 
-function restoreProperties(values = null) {
+function restoreProperties(values = null, shouldEmit = true) {
   if (!videoElement || !videoObject || props.propertiesLocked) return false;
   clearBeautyPreview();
   Object.assign(beauty, DEFAULT_BEAUTY_SETTINGS);
@@ -303,7 +303,7 @@ function restoreProperties(values = null) {
     },
     false,
   );
-  emitTransform('beauty');
+  if (shouldEmit) emitTransform('beauty');
   return true;
 }
 
