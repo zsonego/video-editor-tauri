@@ -411,7 +411,6 @@ function checkUpdateNow() {
       >
         <AppIcon name="logout" :size="18" /><span>退出登录</span>
       </button>
-      <div class="account-menu-version">v{{ appVersion || '-' }}</div>
     </div>
   </div>
 
@@ -577,7 +576,6 @@ function checkUpdateNow() {
 .account-danger-button { color: white; background: #ec4034; }
 .account-close-button { color: #aeb7cb; background: rgba(255,255,255,.05); }
 .account-logout-icon { color: #ec4034; background: rgba(236,64,52,.08); border: 1px solid rgba(255,255,255,.1); }
-.account-menu-version { padding: 6px 16px 2px; color: #5f6b84; font-size: 11px; text-align: right; }
 .account-update-option { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: #c9d2e3; font-size: 13px; cursor: pointer; }
 .account-update-option input { accent-color: #4a8eff; }
 .account-update-check { margin-top: 16px; padding: 10px 16px; border: 0; border-radius: 8px; background: #4a8eff; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }

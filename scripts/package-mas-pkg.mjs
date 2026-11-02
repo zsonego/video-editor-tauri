@@ -1,14 +1,12 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveDeploymentBrand } from './deploy-branding.mjs';
 
 const rootDir = process.cwd();
-const tauriConfig = JSON.parse(
-  readFileSync(join(rootDir, 'src-tauri', 'tauri.conf.json'), 'utf8'),
-);
-
 const target = process.env.TAURI_MAS_TARGET || 'aarch64-apple-darwin';
-const productName = process.env.TAURI_MAS_PRODUCT_NAME || tauriConfig.productName;
+const productName = process.env.TAURI_MAS_PRODUCT_NAME ||
+  resolveDeploymentBrand({ mode: 'production', rootDir }).productName;
 const appPath =
   process.env.TAURI_MAS_APP_PATH ||
   join(

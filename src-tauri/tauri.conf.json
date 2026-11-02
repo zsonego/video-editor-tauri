@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "艾咔",
+        "hiddenTitle": true,
         "width": 1280,
         "height": 850,
         "minWidth": 1100,
