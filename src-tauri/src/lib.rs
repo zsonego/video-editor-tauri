@@ -4337,6 +4337,24 @@ fn append_xml_child_element(
     output
 }
 
+fn reset_project_transform_property_values(property_inner: &str) -> String {
+    let mut updated_inner = property_inner.to_string();
+    for (name, value) in [
+        ("rotation", "0"),
+        ("positionX", "960"),
+        ("positionY", "540"),
+        ("scale", "1"),
+    ] {
+        let (next_inner, updated) = replace_xml_child_element_value(&updated_inner, name, value);
+        updated_inner = if updated {
+            next_inner
+        } else {
+            append_xml_child_element(&next_inner, name, value, "", "")
+        };
+    }
+    updated_inner
+}
+
 fn project_asset_non_transform_property_values(
     properties: &ProjectAssetProperties,
 ) -> Vec<(&'static str, String)> {
@@ -5176,6 +5194,7 @@ fn generate_project_file_xml(
 
             for area in &clip.areas {
                 if let Some(property_inner) = &area.property_inner {
+                    let property_inner = reset_project_transform_property_values(property_inner);
                     output.push_str(&format!(
                         "                <area id=\"{}\" asset-id=\"{}\" offset=\"0\">\n",
                         escape_xml_attribute(&area.id),
@@ -9946,6 +9965,44 @@ mod tests {
         assert!(project_xml.contains("<lut_intensity>0.5</lut_intensity>"));
         assert!(project_xml.contains("</property>\n                </area>"));
         assert!(!project_xml.contains("<source>"));
+    }
+
+    #[test]
+    fn copies_template_properties_and_resets_project_transform_values() {
+        let template_xml = r#"<xmeml version="5">
+    <template id="template-a" name="Template A" version="1.0" timeunit="millisecond">
+        <clips id="clips-a" target-track="clips">
+            <clip id="clip-a">
+                <area id="area-a" asset-id="asset-a">
+                    <property>
+                        <whiteness>0.5</whiteness>
+                        <rotation>12</rotation>
+                        <positionX>100</positionX>
+                        <positionY>200</positionY>
+                        <scale>0.75</scale>
+                    </property>
+                </area>
+                <area id="area-b" asset-id="asset-b">
+                    <property><smoothing>0.25</smoothing></property>
+                </area>
+            </clip>
+        </clips>
+    </template>
+</xmeml>"#;
+
+        let project_xml =
+            generate_project_file_xml(template_xml, "project-a", 1000).expect("project xml");
+
+        assert!(project_xml.contains("<whiteness>0.5</whiteness>"));
+        assert!(project_xml.contains("<smoothing>0.25</smoothing>"));
+        assert_eq!(project_xml.matches("<rotation>0</rotation>").count(), 2);
+        assert_eq!(project_xml.matches("<positionX>960</positionX>").count(), 2);
+        assert_eq!(project_xml.matches("<positionY>540</positionY>").count(), 2);
+        assert_eq!(project_xml.matches("<scale>1</scale>").count(), 2);
+        assert!(!project_xml.contains("<rotation>12</rotation>"));
+        assert!(!project_xml.contains("<positionX>100</positionX>"));
+        assert!(!project_xml.contains("<positionY>200</positionY>"));
+        assert!(!project_xml.contains("<scale>0.75</scale>"));
     }
 
     #[test]
