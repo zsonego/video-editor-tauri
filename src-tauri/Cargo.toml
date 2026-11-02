@@ -30,7 +30,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 zip = "2"
 libloading = "0.8"
-quick-xml = "0.39"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

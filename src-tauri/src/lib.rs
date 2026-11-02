@@ -1,4 +1,8 @@
 use chrono::{DateTime, Local};
+use quick_xml::{
+    events::{BytesEnd, BytesStart, BytesText, Event as XmlEvent},
+    Reader, Writer,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -789,6 +793,7 @@ struct ProjectWorkspace {
     project_dir: String,
     template_file_path: String,
     project_xml: String,
+    project_file_xml: String,
 }
 
 #[derive(Serialize)]
@@ -860,6 +865,14 @@ struct AdaptedProjectAssetSpeed {
 struct ProjectGeneratedAsset {
     generate_path: String,
     project_xml: String,
+    project_file_xml: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectAssetPropertiesUpdate {
+    template_xml: String,
+    project_file_xml: String,
 }
 
 #[derive(Serialize)]
@@ -4031,6 +4044,168 @@ fn adapt_template_asset_speeds(
     }
 }
 
+fn write_one_click_beauty_element(
+    writer: &mut Writer<Vec<u8>>,
+    start: Option<BytesStart<'_>>,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut normalized_start = BytesStart::new("one_click_beauty");
+    if let Some(start) = start {
+        for attribute in start.attributes().with_checks(false) {
+            let attribute = attribute.map_err(|error| error.to_string())?;
+            normalized_start.push_attribute((attribute.key.as_ref(), attribute.value.as_ref()));
+        }
+    }
+    writer
+        .write_event(XmlEvent::Start(normalized_start))
+        .map_err(|error| error.to_string())?;
+    writer
+        .write_event(XmlEvent::Text(BytesText::new(if enabled {
+            "true"
+        } else {
+            "false"
+        })))
+        .map_err(|error| error.to_string())?;
+    writer
+        .write_event(XmlEvent::End(BytesEnd::new("one_click_beauty")))
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn skip_one_click_beauty_contents(reader: &mut Reader<&[u8]>) -> Result<(), String> {
+    let mut buffer = Vec::new();
+    let mut nested_depth = 0usize;
+
+    loop {
+        match reader
+            .read_event_into(&mut buffer)
+            .map_err(|error| error.to_string())?
+        {
+            XmlEvent::Start(element) if element.name().as_ref() == b"one_click_beauty" => {
+                nested_depth += 1;
+            }
+            XmlEvent::End(element) if element.name().as_ref() == b"one_click_beauty" => {
+                if nested_depth == 0 {
+                    return Ok(());
+                }
+                nested_depth -= 1;
+            }
+            XmlEvent::Eof => {
+                return Err("one_click_beauty 节点未正确闭合".to_string());
+            }
+            _ => {}
+        }
+        buffer.clear();
+    }
+}
+
+fn update_template_one_click_beauty(template_xml: &str, enabled: bool) -> Result<String, String> {
+    struct PropertyState {
+        content_depth: usize,
+        has_one_click_beauty: bool,
+    }
+
+    let mut reader = Reader::from_str(template_xml);
+    reader.config_mut().trim_text(false);
+    let mut writer = Writer::new(Vec::with_capacity(template_xml.len() + 128));
+    let mut buffer = Vec::new();
+    let mut depth = 0usize;
+    let mut properties = Vec::<PropertyState>::new();
+
+    loop {
+        let event = reader
+            .read_event_into(&mut buffer)
+            .map_err(|error| error.to_string())?;
+        match event {
+            XmlEvent::Start(element) if element.name().as_ref() == b"property" => {
+                writer
+                    .write_event(XmlEvent::Start(element))
+                    .map_err(|error| error.to_string())?;
+                depth += 1;
+                properties.push(PropertyState {
+                    content_depth: depth,
+                    has_one_click_beauty: false,
+                });
+            }
+            XmlEvent::Empty(element) if element.name().as_ref() == b"property" => {
+                let mut normalized_start = BytesStart::new("property");
+                for attribute in element.attributes().with_checks(false) {
+                    let attribute = attribute.map_err(|error| error.to_string())?;
+                    normalized_start
+                        .push_attribute((attribute.key.as_ref(), attribute.value.as_ref()));
+                }
+                writer
+                    .write_event(XmlEvent::Start(normalized_start))
+                    .map_err(|error| error.to_string())?;
+                write_one_click_beauty_element(&mut writer, None, enabled)?;
+                writer
+                    .write_event(XmlEvent::End(BytesEnd::new("property")))
+                    .map_err(|error| error.to_string())?;
+            }
+            XmlEvent::Start(element)
+                if element.name().as_ref() == b"one_click_beauty"
+                    && properties
+                        .last()
+                        .is_some_and(|property| property.content_depth == depth) =>
+            {
+                if let Some(property) = properties.last_mut() {
+                    property.has_one_click_beauty = true;
+                }
+                write_one_click_beauty_element(&mut writer, Some(element), enabled)?;
+                skip_one_click_beauty_contents(&mut reader)?;
+            }
+            XmlEvent::Empty(element)
+                if element.name().as_ref() == b"one_click_beauty"
+                    && properties
+                        .last()
+                        .is_some_and(|property| property.content_depth == depth) =>
+            {
+                if let Some(property) = properties.last_mut() {
+                    property.has_one_click_beauty = true;
+                }
+                write_one_click_beauty_element(&mut writer, Some(element), enabled)?;
+            }
+            XmlEvent::End(element) if element.name().as_ref() == b"property" => {
+                let Some(property) = properties.pop() else {
+                    return Err("property 节点结构无效".to_string());
+                };
+                if property.content_depth != depth {
+                    return Err("property 节点嵌套结构无效".to_string());
+                }
+                if !property.has_one_click_beauty {
+                    write_one_click_beauty_element(&mut writer, None, enabled)?;
+                }
+                depth = depth.saturating_sub(1);
+                writer
+                    .write_event(XmlEvent::End(element))
+                    .map_err(|error| error.to_string())?;
+            }
+            XmlEvent::Start(element) => {
+                writer
+                    .write_event(XmlEvent::Start(element))
+                    .map_err(|error| error.to_string())?;
+                depth += 1;
+            }
+            XmlEvent::End(element) => {
+                depth = depth.saturating_sub(1);
+                writer
+                    .write_event(XmlEvent::End(element))
+                    .map_err(|error| error.to_string())?;
+            }
+            XmlEvent::Eof => break,
+            event => writer
+                .write_event(event)
+                .map_err(|error| error.to_string())?,
+        }
+        buffer.clear();
+    }
+
+    if !properties.is_empty() {
+        return Err("property 节点未正确闭合".to_string());
+    }
+    String::from_utf8(writer.into_inner()).map_err(|error| error.to_string())
+}
+
 fn remove_xml_child_element(content: &str, element_name: &str) -> String {
     let opening_prefix = format!("<{element_name}");
     let closing_tag = format!("</{element_name}>");
@@ -4077,6 +4252,302 @@ fn remove_xml_child_element(content: &str, element_name: &str) -> String {
     }
 
     output
+}
+
+fn replace_xml_child_element_value(
+    content: &str,
+    element_name: &str,
+    value: &str,
+) -> (String, bool) {
+    let opening_prefix = format!("<{element_name}");
+    let closing_tag = format!("</{element_name}>");
+    let escaped_value = escape_xml_text(value);
+    let mut output = String::with_capacity(content.len() + escaped_value.len());
+    let mut search_start = 0;
+    let mut updated = false;
+
+    while let Some(relative_start) = content[search_start..].find(&opening_prefix) {
+        let element_start = search_start + relative_start;
+        let after_name = content[element_start + opening_prefix.len()..]
+            .chars()
+            .next();
+        if !is_xml_name_boundary(after_name) {
+            output.push_str(&content[search_start..element_start + opening_prefix.len()]);
+            search_start = element_start + opening_prefix.len();
+            continue;
+        }
+
+        let Some(relative_open_end) = content[element_start..].find('>') else {
+            break;
+        };
+        let open_end = element_start + relative_open_end + 1;
+        let opening_tag = &content[element_start..open_end];
+        output.push_str(&content[search_start..element_start]);
+
+        if opening_tag.trim_end().ends_with("/>") {
+            output.push_str(&format!("<{element_name}>{escaped_value}</{element_name}>"));
+            search_start = open_end;
+            updated = true;
+            continue;
+        }
+
+        let Some(relative_close_start) = content[open_end..].find(&closing_tag) else {
+            output.push_str(&content[element_start..]);
+            search_start = content.len();
+            break;
+        };
+        let close_start = open_end + relative_close_start;
+        let close_end = close_start + closing_tag.len();
+        output.push_str(opening_tag);
+        output.push_str(&escaped_value);
+        output.push_str(&closing_tag);
+        search_start = close_end;
+        updated = true;
+    }
+
+    output.push_str(&content[search_start..]);
+    (output, updated)
+}
+
+fn append_xml_child_element(
+    content: &str,
+    element_name: &str,
+    value: &str,
+    child_indent: &str,
+    parent_indent: &str,
+) -> String {
+    let content_end = content.trim_end().len();
+    let trailing_whitespace = &content[content_end..];
+    let mut output = content[..content_end].to_string();
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    output.push_str(child_indent);
+    output.push_str(&format!(
+        "<{element_name}>{}</{element_name}>",
+        escape_xml_text(value)
+    ));
+    if trailing_whitespace.is_empty() {
+        output.push('\n');
+        output.push_str(parent_indent);
+    } else {
+        output.push_str(trailing_whitespace);
+    }
+    output
+}
+
+fn project_asset_non_transform_property_values(
+    properties: &ProjectAssetProperties,
+) -> Vec<(&'static str, String)> {
+    let mut values = vec![
+        ("whiteness", format_property_number(properties.whiteness)),
+        ("smoothing", format_property_number(properties.smoothing)),
+        ("saturation", format_property_number(properties.saturation)),
+        ("skin_tone", format_property_number(properties.skin_tone)),
+        ("face_detect", properties.face_detect.to_string()),
+        ("lut_style", properties.lut_style.clone()),
+        (
+            "lut_intensity",
+            format_property_number(properties.lut_intensity),
+        ),
+        ("canvas_width", properties.canvas_width.to_string()),
+        ("canvas_height", properties.canvas_height.to_string()),
+        ("transform_origin", properties.transform_origin.clone()),
+        ("stabilization", properties.stabilization.to_string()),
+        ("one_click_beauty", properties.one_click_beauty.to_string()),
+    ];
+    if let Some(generatepath) = &properties.generatepath {
+        values.push(("generatepath", generatepath.clone()));
+    }
+    values
+}
+
+fn project_asset_non_transform_property_xml(
+    properties: &ProjectAssetProperties,
+    indent: &str,
+) -> String {
+    let value_indent = format!("{indent}    ");
+    let mut output = String::from("<property>");
+    for (name, value) in project_asset_non_transform_property_values(properties) {
+        output.push_str(&format!(
+            "\n{value_indent}<{name}>{}</{name}>",
+            escape_xml_text(&value)
+        ));
+    }
+    output.push_str(&format!("\n{indent}</property>"));
+    output
+}
+
+fn update_property_non_transform_values(
+    property_inner: &str,
+    properties: &ProjectAssetProperties,
+    property_indent: &str,
+) -> String {
+    let child_indent = format!("{property_indent}    ");
+    let mut updated_inner = property_inner.to_string();
+    for (name, value) in project_asset_non_transform_property_values(properties) {
+        let (next_inner, updated) = replace_xml_child_element_value(&updated_inner, name, &value);
+        updated_inner = if updated {
+            next_inner
+        } else {
+            append_xml_child_element(&next_inner, name, &value, &child_indent, property_indent)
+        };
+    }
+    updated_inner
+}
+
+fn update_or_append_area_non_transform_property(
+    area_inner: &str,
+    properties: &ProjectAssetProperties,
+    property_indent: &str,
+) -> Result<String, String> {
+    let mut search_start = 0;
+    while let Some(relative_start) = area_inner[search_start..].find("<property") {
+        let property_start = search_start + relative_start;
+        let after_name = area_inner[property_start + "<property".len()..]
+            .chars()
+            .next();
+        if !is_xml_name_boundary(after_name) {
+            search_start = property_start + "<property".len();
+            continue;
+        }
+
+        let Some(relative_tag_end) = area_inner[property_start..].find('>') else {
+            return Err("property 节点未正确闭合".to_string());
+        };
+        let content_start = property_start + relative_tag_end + 1;
+        let property_tag = &area_inner[property_start..content_start];
+        let mut output = String::with_capacity(area_inner.len() + 256);
+        output.push_str(&area_inner[..property_start]);
+
+        if property_tag.trim_end().ends_with("/>") {
+            let opening_tag = property_tag
+                .trim_end()
+                .strip_suffix("/>")
+                .unwrap_or(property_tag)
+                .trim_end();
+            output.push_str(opening_tag);
+            output.push('>');
+            output.push_str(&update_property_non_transform_values(
+                "",
+                properties,
+                property_indent,
+            ));
+            output.push_str("</property>");
+            output.push_str(&area_inner[content_start..]);
+            return Ok(output);
+        }
+
+        let Some(relative_close_start) = area_inner[content_start..].find("</property>") else {
+            return Err("property 节点未正确闭合".to_string());
+        };
+        let close_start = content_start + relative_close_start;
+        let close_end = close_start + "</property>".len();
+        let updated_property_inner = update_property_non_transform_values(
+            &area_inner[content_start..close_start],
+            properties,
+            property_indent,
+        );
+        output.push_str(property_tag);
+        output.push_str(&updated_property_inner);
+        output.push_str("</property>");
+        output.push_str(&area_inner[close_end..]);
+        return Ok(output);
+    }
+
+    let property_xml = project_asset_non_transform_property_xml(properties, property_indent);
+    Ok(replace_or_append_area_property(
+        area_inner,
+        &property_xml,
+        property_indent,
+    ))
+}
+
+fn update_template_asset_non_transform_properties(
+    template_xml: &str,
+    asset_id: &str,
+    properties: &ProjectAssetProperties,
+) -> Result<String, String> {
+    let mut output = String::new();
+    let mut search_start = 0;
+    let mut updated_count = 0;
+
+    while let Some(relative_start) = template_xml[search_start..].find("<area") {
+        let area_start = search_start + relative_start;
+        let after_name = template_xml[area_start + "<area".len()..].chars().next();
+        if !is_xml_name_boundary(after_name) {
+            output.push_str(&template_xml[search_start..area_start + "<area".len()]);
+            search_start = area_start + "<area".len();
+            continue;
+        }
+
+        let Some(relative_tag_end) = template_xml[area_start..].find('>') else {
+            break;
+        };
+        let tag_end = area_start + relative_tag_end + 1;
+        let area_tag = &template_xml[area_start..tag_end];
+        if xml_attribute_value(area_tag, "asset-id").as_deref() != Some(asset_id) {
+            output.push_str(&template_xml[search_start..tag_end]);
+            search_start = tag_end;
+            continue;
+        }
+
+        let line_start = template_xml[..area_start]
+            .rfind('\n')
+            .map(|position| position + 1)
+            .unwrap_or(0);
+        let line_prefix = &template_xml[line_start..area_start];
+        let area_indent = if line_prefix.chars().all(char::is_whitespace) {
+            line_prefix
+        } else {
+            ""
+        };
+        let property_indent = format!("{area_indent}    ");
+        output.push_str(&template_xml[search_start..area_start]);
+
+        if area_tag.trim_end().ends_with("/>") {
+            let opening_tag = area_tag
+                .trim_end()
+                .strip_suffix("/>")
+                .unwrap_or(area_tag)
+                .trim_end();
+            let property_xml =
+                project_asset_non_transform_property_xml(properties, &property_indent);
+            output.push_str(opening_tag);
+            output.push_str(">\n");
+            output.push_str(&property_indent);
+            output.push_str(&property_xml);
+            output.push('\n');
+            output.push_str(area_indent);
+            output.push_str("</area>");
+            search_start = tag_end;
+            updated_count += 1;
+            continue;
+        }
+
+        let Some(relative_close_start) = template_xml[tag_end..].find("</area>") else {
+            return Err("template.xml 中的 area 节点未正确闭合".to_string());
+        };
+        let close_start = tag_end + relative_close_start;
+        let close_end = close_start + "</area>".len();
+        let updated_inner = update_or_append_area_non_transform_property(
+            &template_xml[tag_end..close_start],
+            properties,
+            &property_indent,
+        )?;
+        output.push_str(area_tag);
+        output.push_str(&updated_inner);
+        output.push_str("</area>");
+        search_start = close_end;
+        updated_count += 1;
+    }
+
+    output.push_str(&template_xml[search_start..]);
+    if updated_count == 0 {
+        Err("template.xml 中未找到使用当前 assetId 的 area".to_string())
+    } else {
+        Ok(output)
+    }
 }
 
 fn remove_asset_area_property_element(
@@ -6561,13 +7032,14 @@ fn create_project_workspace(
     let project_file_xml = generate_project_file_xml(&template_xml, &workspace_id, timestamp)?;
     fs::write(project_dir.join("template.xml"), &template_xml)
         .map_err(|error| error.to_string())?;
-    fs::write(project_dir.join("projectFile.xml"), project_file_xml)
+    fs::write(project_dir.join("projectFile.xml"), &project_file_xml)
         .map_err(|error| error.to_string())?;
 
     Ok(ProjectWorkspace {
         project_dir: project_dir.to_string_lossy().to_string(),
         template_file_path: path_to_xml_filepath(project_dir.join("template.xml")),
         project_xml: template_xml,
+        project_file_xml,
     })
 }
 
@@ -6862,7 +7334,7 @@ fn update_project_asset_properties(
     project_dir: String,
     asset_id: String,
     properties: ProjectAssetProperties,
-) -> Result<String, String> {
+) -> Result<ProjectAssetPropertiesUpdate, String> {
     let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     let asset_id = asset_id.trim();
     if asset_id.is_empty() {
@@ -6885,13 +7357,46 @@ fn update_project_asset_properties(
         fs::read_to_string(&project_file_path).map_err(|error| error.to_string())?;
     let properties = prepare_project_asset_properties(&app, properties)?;
     let updated_template_xml =
-        update_template_asset_properties(&template_xml, asset_id, &properties)?;
+        update_template_asset_non_transform_properties(&template_xml, asset_id, &properties)?;
     let updated_project_file_xml =
         update_template_asset_properties(&project_file_xml, asset_id, &properties)?;
     fs::write(&template_file_path, &updated_template_xml).map_err(|error| error.to_string())?;
-    fs::write(&project_file_path, updated_project_file_xml).map_err(|error| error.to_string())?;
+    fs::write(&project_file_path, &updated_project_file_xml).map_err(|error| error.to_string())?;
 
-    Ok(updated_template_xml)
+    Ok(ProjectAssetPropertiesUpdate {
+        template_xml: updated_template_xml,
+        project_file_xml: updated_project_file_xml,
+    })
+}
+
+#[tauri::command]
+fn update_project_one_click_beauty(
+    project_dir: String,
+    enabled: bool,
+) -> Result<ProjectAssetPropertiesUpdate, String> {
+    let (_, project_root) = ensure_aicut_dirs()?;
+    let project_root = fs::canonicalize(project_root).map_err(|error| error.to_string())?;
+    let project_dir =
+        fs::canonicalize(PathBuf::from(project_dir)).map_err(|error| error.to_string())?;
+    if !project_dir.starts_with(&project_root) {
+        return Err("项目目录无效".to_string());
+    }
+
+    let template_file_path = project_dir.join("template.xml");
+    let project_file_path = project_dir.join("projectFile.xml");
+    let template_xml =
+        fs::read_to_string(&template_file_path).map_err(|error| error.to_string())?;
+    let project_file_xml =
+        fs::read_to_string(&project_file_path).map_err(|error| error.to_string())?;
+    let updated_template_xml = update_template_one_click_beauty(&template_xml, enabled)?;
+    let updated_project_file_xml = update_template_one_click_beauty(&project_file_xml, enabled)?;
+    fs::write(&template_file_path, &updated_template_xml).map_err(|error| error.to_string())?;
+    fs::write(&project_file_path, &updated_project_file_xml).map_err(|error| error.to_string())?;
+
+    Ok(ProjectAssetPropertiesUpdate {
+        template_xml: updated_template_xml,
+        project_file_xml: updated_project_file_xml,
+    })
 }
 
 #[tauri::command]
@@ -6953,18 +7458,19 @@ fn apply_project_asset_generated_video(
     properties.generatepath = Some(generate_path.clone());
     let properties = prepare_project_asset_properties(&app, properties)?;
     let updated_template_xml =
-        update_template_asset_properties(&template_xml, asset_id, &properties)?;
+        update_template_asset_non_transform_properties(&template_xml, asset_id, &properties)?;
     let updated_project_file_xml =
         update_template_asset_properties(&project_file_xml, asset_id, &properties)?;
 
     fs::copy(&preview_video_path, &generate_path)
         .map_err(|error| format!("保存生成视频失败: {error}"))?;
     fs::write(&template_file_path, &updated_template_xml).map_err(|error| error.to_string())?;
-    fs::write(&project_file_path, updated_project_file_xml).map_err(|error| error.to_string())?;
+    fs::write(&project_file_path, &updated_project_file_xml).map_err(|error| error.to_string())?;
 
     Ok(ProjectGeneratedAsset {
         generate_path,
         project_xml: updated_template_xml,
+        project_file_xml: updated_project_file_xml,
     })
 }
 
@@ -8714,6 +9220,7 @@ pub fn run() {
             adapt_project_asset_speed,
             update_project_asset_offset,
             update_project_asset_properties,
+            update_project_one_click_beauty,
             update_project_audio_tracks,
             update_project_interview_media,
             update_project_interview_avatar,
@@ -9093,6 +9600,110 @@ mod tests {
         ));
         assert!(updated.contains(
             "<area id=\"area-3\" asset-id=\"asset-2\"><source><duration>1000</duration></source></area>"
+        ));
+    }
+
+    #[test]
+    fn template_property_updates_preserve_position_scale_and_rotation() {
+        let template_xml = r#"<template><clips><clip>
+            <area id="area-1" asset-id="asset-1">
+                <property>
+                    <whiteness>0.1</whiteness>
+                    <rotation>12</rotation>
+                    <positionX>100</positionX>
+                    <positionY>200</positionY>
+                    <scale>0.75</scale>
+                </property>
+            </area>
+        </clip></clips></template>"#;
+        let properties = ProjectAssetProperties {
+            whiteness: 0.8,
+            smoothing: 0.3,
+            saturation: 122.0,
+            skin_tone: -0.4,
+            face_detect: 1,
+            rotation: -450.0,
+            lut_style: "none".to_string(),
+            lut_intensity: 0.8,
+            position_x: 480.0,
+            position_y: 270.0,
+            scale: 0.5,
+            canvas_width: 960,
+            canvas_height: 540,
+            transform_origin: "center".to_string(),
+            stabilization: false,
+            one_click_beauty: false,
+            generatepath: None,
+        };
+
+        let updated_template =
+            update_template_asset_non_transform_properties(template_xml, "asset-1", &properties)
+                .expect("update template non-transform properties");
+        let updated_project =
+            update_template_asset_properties(template_xml, "asset-1", &properties)
+                .expect("update project properties");
+
+        assert!(updated_template.contains("<whiteness>0.8</whiteness>"));
+        assert!(updated_template.contains("<rotation>12</rotation>"));
+        assert!(updated_template.contains("<positionX>100</positionX>"));
+        assert!(updated_template.contains("<positionY>200</positionY>"));
+        assert!(updated_template.contains("<scale>0.75</scale>"));
+        assert!(!updated_template.contains("<rotation>-450.0</rotation>"));
+        assert!(!updated_template.contains("<positionX>480.0</positionX>"));
+        assert!(!updated_template.contains("<positionY>270.0</positionY>"));
+        assert!(!updated_template.contains("<scale>0.5</scale>"));
+
+        assert!(updated_project.contains("<rotation>-450.0</rotation>"));
+        assert!(updated_project.contains("<positionX>480.0</positionX>"));
+        assert!(updated_project.contains("<positionY>270.0</positionY>"));
+        assert!(updated_project.contains("<scale>0.5</scale>"));
+    }
+
+    #[test]
+    fn updates_one_click_beauty_for_every_property() {
+        let template_xml = r#"<xmeml><template><clips>
+            <property>
+                <saturation>100.0</saturation>
+                <one_click_beauty>false</one_click_beauty>
+            </property>
+            <property><smoothing>0.2</smoothing></property>
+        </clips></template></xmeml>"#;
+
+        let updated = update_template_one_click_beauty(template_xml, true)
+            .expect("enable one-click beauty for every property");
+        let updated_again = update_template_one_click_beauty(&updated, true)
+            .expect("enabling one-click beauty is idempotent");
+
+        assert_eq!(
+            updated
+                .matches("<one_click_beauty>true</one_click_beauty>")
+                .count(),
+            2
+        );
+        assert!(!updated.contains("<one_click_beauty>false</one_click_beauty>"));
+        assert!(updated.contains("<saturation>100.0</saturation>"));
+        assert!(updated.contains("<smoothing>0.2</smoothing>"));
+        assert_eq!(updated_again, updated);
+    }
+
+    #[test]
+    fn fills_self_closing_one_click_beauty_and_property_nodes() {
+        let template_xml = r#"<template>
+            <property><one_click_beauty /></property>
+            <property kind="video" />
+        </template>"#;
+
+        let updated = update_template_one_click_beauty(template_xml, false)
+            .expect("disable one-click beauty for self-closing nodes");
+
+        assert_eq!(
+            updated
+                .matches("<one_click_beauty>false</one_click_beauty>")
+                .count(),
+            2
+        );
+        assert!(updated.contains(
+            "<property kind=\"video\"><one_click_beauty>false</one_click_beauty></property>"
         ));
     }
 
