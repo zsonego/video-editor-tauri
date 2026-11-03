@@ -9335,29 +9335,35 @@ onBeforeUnmount(() => {
           </div>
           <div
             v-if="currentViewState === 'import' && !activeProjectReadOnly"
-            class="timeline-title-editor flex items-center gap-1.5 px-3 py-2 border-b border-white/5 bg-surface-container-low"
+            class="timeline-title-editor flex flex-col gap-0.5 px-3 py-2 border-b border-white/5 bg-surface-container-low"
           >
-            <label
-              class="text-[10px] font-bold text-on-surface-variant shrink-0 whitespace-nowrap"
-              for="subtitle-edit-input"
-              >标题编辑</label
-            >
-            <input
-              id="subtitle-edit-input"
-              v-model="subtitleText"
-              class="flex-1 min-w-0 h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
-              placeholder="输入标题内容"
-              type="text"
-              :disabled="activeProjectReadOnly"
-            />
-            <button
-              class="h-6 px-1.5 bg-electric-blue text-white rounded text-[9px] font-bold shadow shadow-electric-blue/20 hover:brightness-110 active:scale-95 transition-all shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-              type="button"
-              :disabled="subtitleApplying || activeProjectReadOnly"
-              @click="applySubtitleChange"
-            >
-              {{ subtitleApplying ? '应用中...' : '应用更改' }}
-            </button>
+            <div class="flex items-center gap-1.5">
+              <label
+                class="text-[10px] font-bold text-on-surface-variant shrink-0 whitespace-nowrap"
+                for="subtitle-edit-input"
+              >
+                文本编辑
+              </label>
+              <input
+                id="subtitle-edit-input"
+                v-model="subtitleText"
+                class="flex-1 min-w-0 h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
+                placeholder="输入副标题内容"
+                type="text"
+                :disabled="activeProjectReadOnly"
+              />
+              <button
+                class="h-6 px-1.5 bg-electric-blue text-white rounded text-[9px] font-bold shadow shadow-electric-blue/20 hover:brightness-110 active:scale-95 transition-all shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                type="button"
+                :disabled="subtitleApplying || activeProjectReadOnly"
+                @click="applySubtitleChange"
+              >
+                {{ subtitleApplying ? '应用中...' : '应用更改' }}
+              </button>
+            </div>
+            <div class="w-full text-center text-[9px] text-on-surface-variant/70">
+              <span class="mr-0.5 text-red-400">*</span>视频内副标题文本输入框
+            </div>
           </div>
           <div
             v-else-if="currentViewState === 'import'"
