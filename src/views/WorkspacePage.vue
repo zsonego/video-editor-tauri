@@ -5664,11 +5664,7 @@ async function startSidebarVideoPreview() {
     await processCurrentDirtyAssetVideoBeforeCompose();
     await ensureAllMaterialVideosPreprocessedWithDialog();
 
-    projectPreviewVideoRef.value?.pause?.();
     projectPreviewSource.value = '';
-    projectPreviewPaused.value = true;
-    projectPreviewCurrentTime.value = 0;
-    projectPreviewDuration.value = 0;
     projectPreviewProgress.value = 0;
     projectPreviewStatus.value = '正在下载并准备工程音视频...';
     projectPreviewModalVisible.value = true;
