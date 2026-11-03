@@ -2862,9 +2862,14 @@ struct TemplateClips {
     clips: Vec<TemplateClip>,
 }
 
+const DRAW_LOTS_ITEM_SUBTITLE_TYPE: &str = "drawLotsItem";
+const DRAW_LOTS_MORAL_SUBTITLE_TYPE: &str = "drawLotsMoral";
+
+#[derive(Clone)]
 struct TemplateSubtitle {
     clip_id: String,
     id: String,
+    subtitle_type: Option<String>,
     absolute_start_time: Option<String>,
     duration: Option<String>,
 }
@@ -4857,6 +4862,17 @@ fn remove_subtitle_tags(xml_content: &str) -> String {
     output
 }
 
+fn template_subtitle_from_tag(clip_id: &str, subtitle_tag: &str) -> Option<TemplateSubtitle> {
+    Some(TemplateSubtitle {
+        clip_id: clip_id.to_string(),
+        id: xml_attribute_value(subtitle_tag, "id")?,
+        subtitle_type: xml_attribute_value(subtitle_tag, "type")
+            .filter(|value| !value.trim().is_empty()),
+        absolute_start_time: xml_attribute_value(subtitle_tag, "absoluteStartTime"),
+        duration: xml_attribute_value(subtitle_tag, "duration"),
+    })
+}
+
 fn find_first_template_subtitle(xml_content: &str) -> Option<TemplateSubtitle> {
     find_xml_element_blocks(xml_content, "clips")
         .into_iter()
@@ -4865,28 +4881,86 @@ fn find_first_template_subtitle(xml_content: &str) -> Option<TemplateSubtitle> {
                 .into_iter()
                 .find_map(|(clip_tag, clip_inner)| {
                     let clip_id = xml_attribute_value(&clip_tag, "id")?;
-                    let subtitle_tag = find_xml_start_tags(&clip_inner, "subtitle")
+                    find_xml_start_tags(&clip_inner, "subtitle")
                         .into_iter()
-                        .next()?;
-                    let id = xml_attribute_value(&subtitle_tag, "id")?;
-                    let absolute_start_time =
-                        xml_attribute_value(&subtitle_tag, "absoluteStartTime");
-                    let duration = xml_attribute_value(&subtitle_tag, "duration");
-
-                    Some(TemplateSubtitle {
-                        clip_id,
-                        id,
-                        absolute_start_time,
-                        duration,
-                    })
+                        .filter_map(|tag| template_subtitle_from_tag(&clip_id, &tag))
+                        .find(|subtitle| subtitle.subtitle_type.is_none())
                 })
         })
+}
+
+fn find_draw_lots_template_subtitles(
+    xml_content: &str,
+) -> Option<(TemplateSubtitle, TemplateSubtitle)> {
+    find_xml_element_blocks(xml_content, "clips")
+        .into_iter()
+        .find_map(|(_, clips_inner)| {
+            find_xml_element_blocks(&clips_inner, "clip")
+                .into_iter()
+                .find_map(|(clip_tag, clip_inner)| {
+                    let clip_id = xml_attribute_value(&clip_tag, "id")?;
+                    let subtitles = find_xml_start_tags(&clip_inner, "subtitle")
+                        .into_iter()
+                        .filter_map(|tag| template_subtitle_from_tag(&clip_id, &tag))
+                        .collect::<Vec<_>>();
+                    let item = subtitles.iter().find(|subtitle| {
+                        subtitle.subtitle_type.as_deref() == Some(DRAW_LOTS_ITEM_SUBTITLE_TYPE)
+                    })?;
+                    let moral = subtitles.iter().find(|subtitle| {
+                        subtitle.subtitle_type.as_deref() == Some(DRAW_LOTS_MORAL_SUBTITLE_TYPE)
+                    })?;
+                    Some((item.clone(), moral.clone()))
+                })
+        })
+}
+
+fn draw_lots_item_max_len(xml_content: &str) -> Option<usize> {
+    find_xml_element_blocks(xml_content, "clips")
+        .into_iter()
+        .find_map(|(_, clips_inner)| {
+            find_xml_element_blocks(&clips_inner, "clip")
+                .into_iter()
+                .find_map(|(_, clip_inner)| {
+                    find_xml_element_blocks(&clip_inner, "subtitle")
+                        .into_iter()
+                        .find_map(|(subtitle_tag, subtitle_inner)| {
+                            if xml_attribute_value(&subtitle_tag, "type").as_deref()
+                                != Some(DRAW_LOTS_ITEM_SUBTITLE_TYPE)
+                            {
+                                return None;
+                            }
+                            find_xml_element_blocks(&subtitle_inner, "maxlen")
+                                .into_iter()
+                                .next()
+                                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                                .filter(|value| *value > 0)
+                        })
+                })
+        })
+}
+
+fn validate_draw_lots_item_text(template_xml: &str, item: &str) -> Result<(), String> {
+    let Some(max_len) = draw_lots_item_max_len(template_xml) else {
+        return Ok(());
+    };
+    let length = item.chars().count();
+    if length > max_len {
+        return Err(format!("抓周物品不能超过 {max_len} 个字"));
+    }
+    Ok(())
 }
 
 fn update_project_subtitle(
     project_file_xml: &str,
     subtitle: &TemplateSubtitle,
     text: &str,
+) -> Result<String, String> {
+    update_project_subtitles(project_file_xml, &[(subtitle.clone(), text.to_string())])
+}
+
+fn update_project_subtitles(
+    project_file_xml: &str,
+    subtitles: &[(TemplateSubtitle, String)],
 ) -> Result<String, String> {
     let mut output = String::new();
     let mut search_start = 0;
@@ -4926,28 +5000,36 @@ fn update_project_subtitle(
         output.push_str(tag);
         output.push_str(&cleaned_inner);
 
-        if xml_attribute_value(tag, "id")
-            .map(|value| value == subtitle.clip_id)
-            .unwrap_or(false)
-        {
-            let absolute_start_time = subtitle
-                .absolute_start_time
-                .as_ref()
-                .map(|value| format!(" absoluteStartTime=\"{}\"", escape_xml_attribute(value)))
-                .unwrap_or_default();
-            let duration = subtitle
-                .duration
-                .as_ref()
-                .map(|value| format!(" duration=\"{}\"", escape_xml_attribute(value)))
-                .unwrap_or_default();
-            output.push_str(&format!(
-                "                <subtitle id=\"{}\" text=\"{}\"{}{} />\n",
-                escape_xml_attribute(&subtitle.id),
-                escape_xml_attribute(text),
-                absolute_start_time,
-                duration
-            ));
-            updated = true;
+        if let Some(clip_id) = xml_attribute_value(tag, "id") {
+            for (subtitle, text) in subtitles
+                .iter()
+                .filter(|(subtitle, _)| subtitle.clip_id == clip_id)
+            {
+                let subtitle_type = subtitle
+                    .subtitle_type
+                    .as_ref()
+                    .map(|value| format!(" type=\"{}\"", escape_xml_attribute(value)))
+                    .unwrap_or_default();
+                let absolute_start_time = subtitle
+                    .absolute_start_time
+                    .as_ref()
+                    .map(|value| format!(" absoluteStartTime=\"{}\"", escape_xml_attribute(value)))
+                    .unwrap_or_default();
+                let duration = subtitle
+                    .duration
+                    .as_ref()
+                    .map(|value| format!(" duration=\"{}\"", escape_xml_attribute(value)))
+                    .unwrap_or_default();
+                output.push_str(&format!(
+                    "                <subtitle id=\"{}\"{} text=\"{}\"{}{} />\n",
+                    escape_xml_attribute(&subtitle.id),
+                    subtitle_type,
+                    escape_xml_attribute(text),
+                    absolute_start_time,
+                    duration
+                ));
+                updated = true;
+            }
         }
 
         output.push_str("</clip>");
@@ -4961,6 +5043,22 @@ fn update_project_subtitle(
     } else {
         Err("projectFile.xml 中未找到对应的 clip".to_string())
     }
+}
+
+fn update_subtitle_default_inner(inner: &str, text: &str) -> String {
+    if let Some(default_start) = inner.find("<default>") {
+        let default_content_start = default_start + "<default>".len();
+        if let Some(relative_default_end) = inner[default_content_start..].find("</default>") {
+            let default_end = default_content_start + relative_default_end;
+            return format!(
+                "{}{}{}",
+                &inner[..default_content_start],
+                escape_xml_text(text),
+                &inner[default_end..]
+            );
+        }
+    }
+    format!("{inner}<default>{}</default>", escape_xml_text(text))
 }
 
 fn update_template_subtitle_default(
@@ -5011,22 +5109,7 @@ fn update_template_subtitle_default(
         let close_start = tag_end + relative_close_start;
         let close_end = close_start + "</subtitle>".len();
         let inner = &template_xml[tag_end..close_start];
-        let updated_inner = if let Some(default_start) = inner.find("<default>") {
-            let default_content_start = default_start + "<default>".len();
-            if let Some(relative_default_end) = inner[default_content_start..].find("</default>") {
-                let default_end = default_content_start + relative_default_end;
-                format!(
-                    "{}{}{}",
-                    &inner[..default_content_start],
-                    escape_xml_text(text),
-                    &inner[default_end..]
-                )
-            } else {
-                format!("{inner}<default>{}</default>", escape_xml_text(text))
-            }
-        } else {
-            format!("{inner}<default>{}</default>", escape_xml_text(text))
-        };
+        let updated_inner = update_subtitle_default_inner(inner, text);
 
         output.push_str(&template_xml[search_start..tag_end]);
         output.push_str(&updated_inner);
@@ -5042,6 +5125,163 @@ fn update_template_subtitle_default(
     } else {
         Err("template.xml 中未找到对应的 subtitle".to_string())
     }
+}
+
+fn update_subtitle_position_x(inner: &str, x: f64) -> Result<String, String> {
+    let position_start = inner
+        .find("<position")
+        .ok_or_else(|| "drawLotsMoral subtitle 缺少 position".to_string())?;
+    let after_name = inner[position_start + "<position".len()..].chars().next();
+    if !is_xml_name_boundary(after_name) {
+        return Err("drawLotsMoral subtitle 的 position 格式无效".to_string());
+    }
+    let relative_end = inner[position_start..]
+        .find('>')
+        .ok_or_else(|| "drawLotsMoral subtitle 的 position 未闭合".to_string())?;
+    let position_end = position_start + relative_end + 1;
+    let position_tag = &inner[position_start..position_end];
+    let updated_tag = replace_or_insert_xml_attribute(position_tag, "x", &x.to_string());
+    Ok(format!(
+        "{}{}{}",
+        &inner[..position_start],
+        updated_tag,
+        &inner[position_end..]
+    ))
+}
+
+fn replace_draw_lots_moral_subtitles(
+    template_xml: &str,
+    prototype: &TemplateSubtitle,
+    moral_lines: &[String],
+) -> Result<(String, Vec<TemplateSubtitle>), String> {
+    if moral_lines.is_empty() {
+        return Err("请输入物品寓意".to_string());
+    }
+
+    let mut reserved_ids = find_xml_start_tags(template_xml, "subtitle")
+        .into_iter()
+        .filter(|tag| {
+            xml_attribute_value(tag, "type").as_deref() != Some(DRAW_LOTS_MORAL_SUBTITLE_TYPE)
+        })
+        .filter_map(|tag| xml_attribute_value(&tag, "id"))
+        .collect::<HashSet<_>>();
+    reserved_ids.insert(prototype.id.clone());
+
+    let mut output = String::new();
+    let mut generated = Vec::new();
+    let mut search_start = 0;
+    let mut replaced = false;
+
+    while let Some(relative_start) = template_xml[search_start..].find("<subtitle") {
+        let tag_start = search_start + relative_start;
+        let after_name = template_xml[tag_start + "<subtitle".len()..].chars().next();
+        if !is_xml_name_boundary(after_name) {
+            output.push_str(&template_xml[search_start..tag_start + "<subtitle".len()]);
+            search_start = tag_start + "<subtitle".len();
+            continue;
+        }
+
+        let relative_tag_end = template_xml[tag_start..]
+            .find('>')
+            .ok_or_else(|| "drawLotsMoral subtitle 未闭合".to_string())?;
+        let tag_end = tag_start + relative_tag_end + 1;
+        let tag = &template_xml[tag_start..tag_end];
+        let is_moral =
+            xml_attribute_value(tag, "type").as_deref() == Some(DRAW_LOTS_MORAL_SUBTITLE_TYPE);
+        if !is_moral {
+            output.push_str(&template_xml[search_start..tag_end]);
+            search_start = tag_end;
+            continue;
+        }
+        if tag.trim_end().ends_with("/>") {
+            return Err("drawLotsMoral subtitle 不能是自闭合标签".to_string());
+        }
+
+        let relative_close_start = template_xml[tag_end..]
+            .find("</subtitle>")
+            .ok_or_else(|| "drawLotsMoral subtitle 未正确闭合".to_string())?;
+        let close_start = tag_end + relative_close_start;
+        let close_end = close_start + "</subtitle>".len();
+        let inner = &template_xml[tag_end..close_start];
+
+        output.push_str(&template_xml[search_start..tag_start]);
+        if !replaced {
+            let position_tag = find_xml_start_tags(inner, "position")
+                .into_iter()
+                .next()
+                .ok_or_else(|| "drawLotsMoral subtitle 缺少 position".to_string())?;
+            let base_x = xml_attribute_value(&position_tag, "x")
+                .ok_or_else(|| "drawLotsMoral subtitle 的 position 缺少 x".to_string())?
+                .parse::<f64>()
+                .map_err(|_| "drawLotsMoral subtitle 的 position.x 无效".to_string())?;
+            let line_start = template_xml[..tag_start]
+                .rfind('\n')
+                .map(|position| position + 1)
+                .unwrap_or(0);
+            let indent = &template_xml[line_start..tag_start];
+            let indent = if indent.chars().all(char::is_whitespace) {
+                indent
+            } else {
+                ""
+            };
+
+            for (index, text) in moral_lines.iter().enumerate() {
+                let id = if index == 0 {
+                    prototype.id.clone()
+                } else {
+                    let mut suffix = index + 1;
+                    loop {
+                        let candidate = format!("{}-{suffix}", prototype.id);
+                        if reserved_ids.insert(candidate.clone()) {
+                            break candidate;
+                        }
+                        suffix += 1;
+                    }
+                };
+                if index > 0 {
+                    output.push('\n');
+                    output.push_str(indent);
+                }
+                let updated_tag = replace_or_insert_xml_attribute(tag, "id", &id);
+                let updated_inner = update_subtitle_default_inner(inner, text);
+                let updated_inner =
+                    update_subtitle_position_x(&updated_inner, base_x - index as f64 * 45.0)?;
+                output.push_str(&updated_tag);
+                output.push_str(&updated_inner);
+                output.push_str("</subtitle>");
+
+                let mut subtitle = prototype.clone();
+                subtitle.id = id;
+                generated.push(subtitle);
+            }
+            replaced = true;
+        }
+        search_start = close_end;
+    }
+
+    output.push_str(&template_xml[search_start..]);
+    if !replaced {
+        return Err("template.xml 中未找到 drawLotsMoral subtitle".to_string());
+    }
+    Ok((output, generated))
+}
+
+fn update_draw_lots_template_subtitles(
+    template_xml: &str,
+    item_text: &str,
+    moral_lines: &[String],
+) -> Result<(String, Vec<(TemplateSubtitle, String)>), String> {
+    let (item_subtitle, moral_subtitle) = find_draw_lots_template_subtitles(template_xml)
+        .ok_or_else(|| {
+            "工程 template.xml 中需要同时存在 drawLotsItem 和 drawLotsMoral subtitle".to_string()
+        })?;
+    let template_xml = update_template_subtitle_default(template_xml, &item_subtitle, item_text)?;
+    let (template_xml, moral_subtitles) =
+        replace_draw_lots_moral_subtitles(&template_xml, &moral_subtitle, moral_lines)?;
+
+    let mut project_subtitles = vec![(item_subtitle, item_text.to_string())];
+    project_subtitles.extend(moral_subtitles.into_iter().zip(moral_lines.iter().cloned()));
+    Ok((template_xml, project_subtitles))
 }
 
 fn parse_template_media_assets(xml_content: &str) -> Vec<TemplateMediaAsset> {
@@ -7664,6 +7904,55 @@ fn apply_project_subtitle(project_dir: String, text: String) -> Result<String, S
     Ok(updated_project_template_xml)
 }
 
+#[tauri::command]
+fn apply_project_draw_lots_subtitles(
+    project_dir: String,
+    item: String,
+    moral_lines: Vec<String>,
+) -> Result<String, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK
+        .lock()
+        .map_err(|error| error.to_string())?;
+    let item = item.trim();
+    if item.is_empty() {
+        return Err("请输入抓周物品".to_string());
+    }
+    let moral_lines = moral_lines
+        .into_iter()
+        .map(|line| line.trim().to_string())
+        .collect::<Vec<_>>();
+    if moral_lines.is_empty() {
+        return Err("请输入物品寓意".to_string());
+    }
+    if moral_lines.iter().any(|line| line.is_empty()) {
+        return Err("物品寓意不能包含空行".to_string());
+    }
+
+    let (_, project_root) = ensure_aicut_dirs()?;
+    let project_root = fs::canonicalize(project_root).map_err(|error| error.to_string())?;
+    let project_dir =
+        fs::canonicalize(PathBuf::from(project_dir)).map_err(|error| error.to_string())?;
+    if !project_dir.starts_with(&project_root) {
+        return Err("项目目录无效".to_string());
+    }
+
+    let project_file_path = project_dir.join("projectFile.xml");
+    let project_template_path = project_dir.join("template.xml");
+    let project_template_xml =
+        fs::read_to_string(&project_template_path).map_err(|error| error.to_string())?;
+    validate_draw_lots_item_text(&project_template_xml, item)?;
+    let project_file_xml =
+        fs::read_to_string(&project_file_path).map_err(|error| error.to_string())?;
+    let (updated_project_template_xml, project_subtitles) =
+        update_draw_lots_template_subtitles(&project_template_xml, item, &moral_lines)?;
+    let updated_project_file_xml = update_project_subtitles(&project_file_xml, &project_subtitles)?;
+
+    fs::write(&project_file_path, updated_project_file_xml).map_err(|error| error.to_string())?;
+    fs::write(&project_template_path, &updated_project_template_xml)
+        .map_err(|error| error.to_string())?;
+    Ok(updated_project_template_xml)
+}
+
 fn normalize_composer_output_path(value: &str) -> Result<PathBuf, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -7864,7 +8153,7 @@ async fn preview_project_video(
             &template_path_string,
             &project_path_string,
             &output_path_string,
-            r#"{"watermark":true}"#,
+            r#"{"watermark":true,"watermark_bounce":true}"#,
             false,
             app_for_progress,
             preview_id_for_progress,
@@ -9281,6 +9570,7 @@ pub fn run() {
             preserve_project_asset_preview_video,
             reset_project_asset_generated_video,
             apply_project_subtitle,
+            apply_project_draw_lots_subtitles,
             compose_project_video,
             preview_project_video,
             preview_template_factory_video,
@@ -10257,6 +10547,7 @@ mod tests {
         let subtitle = TemplateSubtitle {
             clip_id: "clip-a".to_string(),
             id: "subtitle-a".to_string(),
+            subtitle_type: None,
             absolute_start_time: None,
             duration: None,
         };
@@ -10281,6 +10572,7 @@ mod tests {
         let subtitle = TemplateSubtitle {
             clip_id: "clip-a".to_string(),
             id: "subtitle-a".to_string(),
+            subtitle_type: None,
             absolute_start_time: None,
             duration: None,
         };
@@ -10288,6 +10580,103 @@ mod tests {
             .expect("updated template xml");
 
         assert!(updated_xml.contains(r#"<subtitle id="subtitle-a" text="新标题" />"#));
+    }
+
+    #[test]
+    fn expands_draw_lots_morals_with_unique_ids_defaults_and_positions() {
+        let template_xml = r##"<template>
+        <clips id="clips" target-track="clips">
+            <clip id="clip-a">
+                <subtitle id="item-a" type="drawLotsItem" absoluteStartTime="1000" duration="3000">
+                    <minlen>2</minlen>
+                    <maxlen>10</maxlen>
+                    <default></default>
+                    <font family="Songti SC" size="45" color="#ffffff" />
+                    <position x="1799" y="272" />
+                    <direction>vertical</direction>
+                </subtitle>
+                <subtitle id="moral-a" type="drawLotsMoral" absoluteStartTime="1000" duration="3000">
+                    <minlen>2</minlen>
+                    <maxlen>30</maxlen>
+                    <default></default>
+                    <font family="Songti SC" size="45" color="#ffffff" />
+                    <position x="1799" y="272" />
+                    <direction>vertical</direction>
+                </subtitle>
+            </clip>
+        </clips>
+    </template>"##;
+        let project_xml = r#"<project>
+        <clips id="clips" target-track="clips">
+            <clip id="clip-a">
+                <area id="area-a" asset-id="asset-a" offset="0" />
+            </clip>
+        </clips>
+    </project>"#;
+        let moral_lines = vec![
+            "聪慧好学".to_string(),
+            "前程似锦".to_string(),
+            "富足安康".to_string(),
+        ];
+        assert_eq!(draw_lots_item_max_len(template_xml), Some(10));
+        assert!(validate_draw_lots_item_text(template_xml, "一二三四五六七八九十").is_ok());
+        assert!(validate_draw_lots_item_text(template_xml, "一二三四五六七八九十一").is_err());
+        let (updated_template, project_subtitles) =
+            update_draw_lots_template_subtitles(template_xml, "算盘", &moral_lines)
+                .expect("updated draw lots template");
+
+        assert_eq!(
+            updated_template.matches(r#"type="drawLotsItem""#).count(),
+            1
+        );
+        assert_eq!(
+            updated_template.matches(r#"type="drawLotsMoral""#).count(),
+            3
+        );
+        assert!(updated_template.contains("<default>算盘</default>"));
+        assert!(updated_template.contains("<default>聪慧好学</default>"));
+        assert!(updated_template.contains("<default>前程似锦</default>"));
+        assert!(updated_template.contains("<default>富足安康</default>"));
+        assert!(updated_template.contains(r#"id="moral-a" type="drawLotsMoral""#));
+        assert!(updated_template.contains(r#"id="moral-a-2" type="drawLotsMoral""#));
+        assert!(updated_template.contains(r#"id="moral-a-3" type="drawLotsMoral""#));
+        assert_eq!(updated_template.matches(r#"position x="1799""#).count(), 2);
+        assert_eq!(updated_template.matches(r#"position x="1754""#).count(), 1);
+        assert_eq!(updated_template.matches(r#"position x="1709""#).count(), 1);
+        assert!(find_first_template_subtitle(&updated_template).is_none());
+
+        let updated_project = update_project_subtitles(project_xml, &project_subtitles)
+            .expect("updated draw lots project");
+        assert_eq!(updated_project.matches("<subtitle ").count(), 4);
+        assert!(updated_project.contains(
+            r#"<subtitle id="item-a" type="drawLotsItem" text="算盘" absoluteStartTime="1000" duration="3000" />"#
+        ));
+        assert!(updated_project.contains(
+            r#"<subtitle id="moral-a-2" type="drawLotsMoral" text="前程似锦" absoluteStartTime="1000" duration="3000" />"#
+        ));
+
+        let single_line = vec!["一生顺遂".to_string()];
+        let (single_line_template, _) = update_draw_lots_template_subtitles(
+            &updated_template,
+            "如意",
+            &single_line,
+        )
+        .expect("collapsed draw lots template");
+        assert_eq!(
+            single_line_template
+                .matches(r#"type="drawLotsMoral""#)
+                .count(),
+            1
+        );
+        assert!(single_line_template.contains(r#"id="moral-a" type="drawLotsMoral""#));
+        assert!(!single_line_template.contains("moral-a-2"));
+        assert!(single_line_template.contains("<default>一生顺遂</default>"));
+        assert_eq!(
+            single_line_template
+                .matches(r#"position x="1799""#)
+                .count(),
+            2
+        );
     }
 
     #[test]

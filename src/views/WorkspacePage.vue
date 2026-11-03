@@ -7,6 +7,7 @@ import {
   onMounted,
   reactive,
   ref,
+  watch,
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
@@ -281,7 +282,105 @@ const selectedVideoAssetId = ref('');
 const selectedStyleName = ref('');
 const defaultSubtitleText = '';
 const subtitleText = ref(defaultSubtitleText);
+const catchWeekItemText = ref('');
+const catchWeekMeaningText = ref('');
 const subtitleApplying = ref(false);
+const EMPTY_SUBTITLE_EDITOR_CONFIG = Object.freeze({
+  mode: 'none',
+  plainText: '',
+  itemText: '',
+  itemMaxLength: 0,
+  moralLines: [],
+});
+
+function readSubtitleDefault(subtitle) {
+  return String(
+    subtitle?.querySelector('default')?.textContent ||
+      subtitle?.getAttribute('text') ||
+      '',
+  ).trim();
+}
+
+function parseSubtitleEditorConfig(xmlContent) {
+  const content = String(xmlContent || '').trim();
+  if (!content) return EMPTY_SUBTITLE_EDITOR_CONFIG;
+  const xml = new DOMParser().parseFromString(content, 'text/xml');
+  if (xml.querySelector('parsererror')) return EMPTY_SUBTITLE_EDITOR_CONFIG;
+  const subtitles = Array.from(xml.querySelectorAll('subtitle'));
+  if (!subtitles.length) return EMPTY_SUBTITLE_EDITOR_CONFIG;
+
+  const item = subtitles.find(
+    (subtitle) => subtitle.getAttribute('type') === 'drawLotsItem',
+  );
+  const morals = subtitles.filter(
+    (subtitle) => subtitle.getAttribute('type') === 'drawLotsMoral',
+  );
+  if (item && morals.length) {
+    const itemMaxLength = Number(item.querySelector('maxlen')?.textContent);
+    return {
+      mode: 'drawLots',
+      plainText: '',
+      itemText: readSubtitleDefault(item),
+      itemMaxLength:
+        Number.isInteger(itemMaxLength) && itemMaxLength > 0
+          ? itemMaxLength
+          : 0,
+      moralLines: morals.map(readSubtitleDefault),
+    };
+  }
+
+  const onlyUntyped = subtitles.every(
+    (subtitle) => !String(subtitle.getAttribute('type') || '').trim(),
+  );
+  if (onlyUntyped) {
+    return {
+      mode: 'plain',
+      plainText: readSubtitleDefault(subtitles[0]),
+      itemText: '',
+      itemMaxLength: 0,
+      moralLines: [],
+    };
+  }
+  return EMPTY_SUBTITLE_EDITOR_CONFIG;
+}
+
+const activeSubtitleEditorConfig = computed(() =>
+  parseSubtitleEditorConfig(activeTemplateLocalInfo.value?.xmlContent),
+);
+const showPlainSubtitleEditor = computed(
+  () => activeSubtitleEditorConfig.value.mode === 'plain',
+);
+const showDrawLotsSubtitleEditor = computed(
+  () => activeSubtitleEditorConfig.value.mode === 'drawLots',
+);
+const drawLotsItemMaxLength = computed(
+  () => activeSubtitleEditorConfig.value.itemMaxLength || 0,
+);
+const subtitleEditorHydrationKey = computed(() => {
+  const config = activeSubtitleEditorConfig.value;
+  return JSON.stringify([
+    activeProjectDir.value,
+    config.mode,
+    config.plainText,
+    config.itemText,
+    config.itemMaxLength,
+    config.moralLines,
+  ]);
+});
+watch(
+  subtitleEditorHydrationKey,
+  () => {
+    if (!activeProjectDir.value) return;
+    const config = activeSubtitleEditorConfig.value;
+    if (config.mode === 'plain') {
+      subtitleText.value = config.plainText;
+    } else if (config.mode === 'drawLots') {
+      catchWeekItemText.value = config.itemText;
+      catchWeekMeaningText.value = config.moralLines.join('\n');
+    }
+  },
+  { immediate: true },
+);
 const timelinePulse = ref(false);
 const activeAudioDropdownClipId = ref('');
 const hoveredAudioOption = ref(null);
@@ -3566,6 +3665,8 @@ function clearProjectEditingState() {
   selectedVideoDuration.value = '00:00';
   selectedStyleName.value = '';
   subtitleText.value = defaultSubtitleText;
+  catchWeekItemText.value = '';
+  catchWeekMeaningText.value = '';
   timeline.totalDuration = 50;
   timeline.selectedDuration = 20;
   timeline.startTime = 0;
@@ -6373,16 +6474,22 @@ async function handleEditPaidProjectAgain() {
   }
 }
 
-async function applySubtitleChange() {
+async function applyProjectSubtitleText(
+  value,
+  {
+    successMessage = '更新成功',
+    errorMessage = '标题更新失败',
+  } = {},
+) {
   if (activeProjectReadOnly.value) return;
-  const text = subtitleText.value.trim();
+  const text = String(value || '').trim();
   if (!text) {
     systemMessage.error('请输入内容');
-    return;
+    return false;
   }
   if (!activeProjectDir.value) {
     systemMessage.error('请先开始编辑');
-    return;
+    return false;
   }
 
   subtitleApplying.value = true;
@@ -6393,9 +6500,70 @@ async function applySubtitleChange() {
     });
     applyActiveProjectTemplateXml(projectXml);
     subtitleText.value = text;
-    systemMessage.success('标题已更新');
+    systemMessage.success(successMessage);
+    return true;
   } catch (error) {
-    systemMessage.error(error?.message || '标题更新失败');
+    systemMessage.error(error?.message || errorMessage);
+    return false;
+  } finally {
+    subtitleApplying.value = false;
+  }
+}
+
+async function applySubtitleChange() {
+  await applyProjectSubtitleText(subtitleText.value);
+}
+
+async function applyCatchWeekTextChange() {
+  if (activeProjectReadOnly.value) return;
+  if (!showDrawLotsSubtitleEditor.value) {
+    systemMessage.error('当前模板未配置抓周字幕');
+    return;
+  }
+  const item = catchWeekItemText.value.trim();
+  const normalizedMeaning = catchWeekMeaningText.value
+    .replace(/\r\n?/g, '\n')
+    .trim();
+  if (!item) {
+    systemMessage.error('请输入抓周物品');
+    return;
+  }
+  if (
+    drawLotsItemMaxLength.value > 0 &&
+    Array.from(item).length > drawLotsItemMaxLength.value
+  ) {
+    systemMessage.error(
+      `抓周物品不能超过 ${drawLotsItemMaxLength.value} 个字`,
+    );
+    return;
+  }
+  if (!normalizedMeaning) {
+    systemMessage.error('请输入物品寓意');
+    return;
+  }
+  const moralLines = normalizedMeaning.split('\n').map((line) => line.trim());
+  if (moralLines.some((line) => !line)) {
+    systemMessage.error('物品寓意不能包含空行');
+    return;
+  }
+  if (!activeProjectDir.value) {
+    systemMessage.error('请先开始编辑');
+    return;
+  }
+
+  subtitleApplying.value = true;
+  try {
+    const projectXml = await invoke('apply_project_draw_lots_subtitles', {
+      projectDir: activeProjectDir.value,
+      item,
+      moralLines,
+    });
+    applyActiveProjectTemplateXml(projectXml);
+    catchWeekItemText.value = item;
+    catchWeekMeaningText.value = moralLines.join('\n');
+    systemMessage.success('更新成功');
+  } catch (error) {
+    systemMessage.error(error?.message || '抓周信息更新失败');
   } finally {
     subtitleApplying.value = false;
   }
@@ -9336,39 +9504,57 @@ onBeforeUnmount(() => {
             </h2>
           </div>
           <div
-            v-if="currentViewState === 'import' && !activeProjectReadOnly"
-            class="timeline-title-editor flex flex-col gap-0.5 px-3 py-2 border-b border-white/5 bg-surface-container-low"
+            v-if="
+              currentViewState === 'import' &&
+              showDrawLotsSubtitleEditor &&
+              !activeProjectReadOnly
+            "
+            class="flex flex-col gap-2 border-b border-white/5 bg-surface-container-low px-3 py-2"
           >
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-2">
               <label
-                class="text-[10px] font-bold text-on-surface-variant shrink-0 whitespace-nowrap"
-                for="subtitle-edit-input"
+                class="w-[52px] shrink-0 whitespace-nowrap text-[10px] font-bold text-on-surface-variant"
+                for="catch-week-item-input"
               >
-                文本编辑
+                抓周物品
               </label>
               <input
-                id="subtitle-edit-input"
-                v-model="subtitleText"
-                class="flex-1 min-w-0 h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
-                placeholder="输入副标题内容"
+                id="catch-week-item-input"
+                v-model="catchWeekItemText"
+                class="h-7 min-w-0 flex-1 rounded border border-outline-variant/30 bg-surface-container-lowest/50 px-2 text-[10px] text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/50 focus:border-electric-blue"
+                placeholder="输入抓周物品"
                 type="text"
-                :disabled="activeProjectReadOnly"
+                :maxlength="drawLotsItemMaxLength || undefined"
+                :disabled="subtitleApplying"
               />
+            </div>
+            <div class="flex items-start gap-2">
+              <label
+                class="w-[52px] shrink-0 whitespace-nowrap pt-1.5 text-[10px] font-bold text-on-surface-variant"
+                for="catch-week-meaning-input"
+              >
+                物品寓意
+              </label>
+              <textarea
+                id="catch-week-meaning-input"
+                v-model="catchWeekMeaningText"
+                class="min-h-14 min-w-0 flex-1 resize-y rounded border border-outline-variant/30 bg-surface-container-lowest/50 px-2 py-1.5 text-[10px] leading-4 text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/50 focus:border-electric-blue"
+                placeholder="输入物品寓意，可换行"
+                rows="2"
+                :disabled="subtitleApplying"
+              ></textarea>
               <button
-                class="h-6 px-1.5 bg-electric-blue text-white rounded text-[9px] font-bold shadow shadow-electric-blue/20 hover:brightness-110 active:scale-95 transition-all shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                class="h-7 shrink-0 whitespace-nowrap rounded bg-electric-blue px-1.5 text-[9px] font-bold text-white shadow shadow-electric-blue/20 transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                 type="button"
-                :disabled="subtitleApplying || activeProjectReadOnly"
-                @click="applySubtitleChange"
+                :disabled="subtitleApplying"
+                @click="applyCatchWeekTextChange"
               >
                 {{ subtitleApplying ? '应用中...' : '应用更改' }}
               </button>
             </div>
-            <div class="w-full text-center text-[9px] text-on-surface-variant/70">
-              <span class="mr-0.5 text-red-400">*</span>视频内副标题文本输入框
-            </div>
           </div>
           <div
-            v-else-if="currentViewState === 'import'"
+            v-if="currentViewState === 'import' && activeProjectReadOnly"
             class="flex items-center gap-2 border-b border-white/5 bg-amber-500/10 px-3 py-2 text-[10px] font-bold text-amber-300"
           >
             <AppIcon name="lock" :size="14" />
@@ -9736,6 +9922,45 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </template>
+                <div
+                  v-if="
+                    currentViewState === 'import' &&
+                    showPlainSubtitleEditor &&
+                    !activeProjectReadOnly
+                  "
+                  class="timeline-title-editor flex flex-col gap-0.5 px-3 py-2 border border-white/5 rounded-lg bg-surface-container-low"
+                >
+                  <div class="flex items-center gap-1.5">
+                    <label
+                      class="text-[10px] font-bold text-on-surface-variant shrink-0 whitespace-nowrap"
+                      for="subtitle-edit-input"
+                    >
+                      文本编辑
+                    </label>
+                    <input
+                      id="subtitle-edit-input"
+                      v-model="subtitleText"
+                      class="flex-1 min-w-0 h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
+                      placeholder="输入副标题内容"
+                      type="text"
+                      :disabled="activeProjectReadOnly"
+                    />
+                    <button
+                      class="h-6 px-1.5 bg-electric-blue text-white rounded text-[9px] font-bold shadow shadow-electric-blue/20 hover:brightness-110 active:scale-95 transition-all shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                      type="button"
+                      :disabled="subtitleApplying || activeProjectReadOnly"
+                      @click="applySubtitleChange"
+                    >
+                      {{ subtitleApplying ? '应用中...' : '应用更改' }}
+                    </button>
+                  </div>
+                  <div
+                    class="w-full text-center text-[9px] text-on-surface-variant/70"
+                  >
+                    <span class="mr-0.5 text-red-400">*</span
+                    >视频内副标题文本输入框
+                  </div>
+                </div>
               </div>
             </div>
           </div>
