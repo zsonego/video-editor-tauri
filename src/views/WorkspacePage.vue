@@ -5744,15 +5744,21 @@ async function handleRestoreAssetProperties() {
       originalTemplateXmlContent.value,
       selectedVideoAssetId.value,
     );
+    const canvas = activeTemplateCanvas.value;
+    const restoredProperties = {
+      ...normalizeVideoTransformValues(originalProperties),
+      x: 960 * (canvas.editorWidth / canvas.width),
+      y: 540 * (canvas.editorHeight / canvas.height),
+      angle: 0,
+      scale: 1,
+    };
     const restored = videoTransformerRef.value?.restoreProperties?.(
-      originalProperties,
+      restoredProperties,
     );
     if (restored !== true) {
       throw new Error('当前视频尚未准备好');
     }
-    systemMessage.success(
-      originalProperties ? '已还原为模板属性' : '已还原为默认属性',
-    );
+    systemMessage.success('已还原为初始化状态');
   } catch (error) {
     systemMessage.error(error?.message || '属性还原失败');
   }

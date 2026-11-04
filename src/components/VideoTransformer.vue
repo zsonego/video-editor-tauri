@@ -1325,7 +1325,7 @@ defineExpose({
               (materialResetConfirmVisible = true)
             "
           >
-            {{ materialResetLoading ? '重置中…' : '素材重置' }}
+            {{ materialResetLoading ? '编辑中…' : '编辑' }}
           </button>
         </div>
         <div class="properties-content">
