@@ -58,7 +58,12 @@ import {
   clearCurrentPermissions,
 } from '../utils/permissions';
 import { clearStoredUploadBuckets } from '../utils/uploadBuckets';
-import lutManifest from '../../src-tauri/resources/luts/luts.json';
+import {
+  ensureLutReady,
+  isLutReady,
+  lutCatalogState,
+  resolveLutIdFromStoredValue,
+} from '../utils/lutCatalog';
 
 defineOptions({ name: 'CreateTemplatePage' });
 
@@ -157,16 +162,14 @@ const triptychRotations = [
   { value: -90, label: '-90 度' },
 ];
 
-const LUT_OPTIONS = Object.freeze(
-  lutManifest.luts.map((lut) => Object.freeze({ ...lut })),
-);
-const LUT_OPTION_IDS = new Set(LUT_OPTIONS.map((lut) => lut.id));
-const LUT_OPTION_BY_ID = new Map(LUT_OPTIONS.map((lut) => [lut.id, lut]));
-const videoStyleOptions = Object.freeze([
-  Object.freeze({ value: 'none', label: '无' }),
-  ...LUT_OPTIONS.map((lut) =>
-    Object.freeze({ value: lut.id, label: lut.name }),
-  ),
+const LUT_OPTIONS = computed(() => lutCatalogState.options);
+const videoStyleOptions = computed(() => [
+  { value: 'none', label: '无', disabled: false },
+  ...LUT_OPTIONS.value.map((lut) => ({
+    value: lut.id,
+    label: lut.name,
+    disabled: lut.availability !== 'ready',
+  })),
 ]);
 
 const fontOptions = [
@@ -195,24 +198,7 @@ const AREA_SKIN_TONE_OPTIONS = Object.freeze([
 const AREA_CANVAS_WIDTH = 1920;
 const AREA_CANVAS_HEIGHT = 1080;
 
-function lutOptionIdFromStoredValue(value) {
-  const storedValue = String(value || '').trim();
-  if (!storedValue || storedValue === 'none') return 'none';
-  if (LUT_OPTION_IDS.has(storedValue)) return storedValue;
-  const normalizedValue = storedValue.replaceAll('\\', '/').toLowerCase();
-  return (
-    LUT_OPTIONS.find((lut) => {
-      const normalizedFile = String(lut.file || '')
-        .replaceAll('\\', '/')
-        .toLowerCase();
-      return (
-        normalizedFile &&
-        (normalizedValue === normalizedFile ||
-          normalizedValue.endsWith(`/${normalizedFile}`))
-      );
-    })?.id || 'none'
-  );
-}
+const lutOptionIdFromStoredValue = resolveLutIdFromStoredValue;
 const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm'];
 const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg'];
 const THUMBNAIL_CONCURRENCY = 2;
@@ -725,9 +711,7 @@ function replaceModel(next, { fromPr = false } = {}) {
   finishSequencePlayheadDrag(null, { resume: false });
   stopSequenceAudioPreview({ syncPlayhead: false });
   sequencePlayheadTime.value = 0;
-  if (next.videoStyle !== 'none' && !LUT_OPTION_IDS.has(next.videoStyle)) {
-    next.videoStyle = 'none';
-  }
+  next.videoStyle = resolveLutIdFromStoredValue(next.videoStyle);
   disposeAssetGroups(Array.isArray(model.mediaGroups) ? model.mediaGroups : []);
   disposeAllFixedClipThumbnails();
   const nextKeys = new Set(Object.keys(next));
@@ -2423,7 +2407,8 @@ function createAreaBeautySettings(values = {}) {
 
 function applyGlobalLutToVariableAreas() {
   const globalLutStyle =
-    model.videoStyle === 'none' || LUT_OPTION_IDS.has(model.videoStyle)
+    model.videoStyle === 'none' ||
+    resolveLutIdFromStoredValue(model.videoStyle) !== 'none'
       ? model.videoStyle
       : 'none';
   const globalLutIntensity = clampNumber(model.progress, 0, 100);
@@ -2461,7 +2446,7 @@ function handleAreaLutStyleChange(event) {
   if (!areaDraft.value?.beauty) return;
   const lutStyle = String(event?.target?.value || 'none');
   areaDraft.value.beauty.lutStyle =
-    lutStyle === 'none' || LUT_OPTION_IDS.has(lutStyle) ? lutStyle : 'none';
+    lutStyle === 'none' || isLutReady(lutStyle) ? lutStyle : 'none';
   markAreaLutExplicit();
 }
 
@@ -2991,11 +2976,7 @@ async function generateTemplateXml({
   try {
     await Promise.all(
       Array.from(selectedLutIds, async (lutId) => {
-        const lut = LUT_OPTION_BY_ID.get(lutId);
-        if (!lut?.file) throw new Error(`LUT 配置不存在：${lutId}`);
-        const absolutePath = await invoke('resolve_lut_resource_path', {
-          lutFile: lut.file,
-        });
+        const absolutePath = await ensureLutReady(lutId);
         lutAbsolutePaths.set(lutId, absolutePath);
       }),
     );
@@ -4228,6 +4209,7 @@ onBeforeUnmount(() => {
               v-for="style in videoStyleOptions"
               :key="style.value"
               :value="style.value"
+              :disabled="style.disabled"
             >
               {{ style.label }}
             </option>
@@ -5662,6 +5644,7 @@ onBeforeUnmount(() => {
                                   v-for="lut in LUT_OPTIONS"
                                   :key="lut.id"
                                   :value="lut.id"
+                                  :disabled="lut.availability !== 'ready'"
                                 >
                                   {{ lut.name }}
                                 </option>

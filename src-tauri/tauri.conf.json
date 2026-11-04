@@ -49,9 +49,6 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
-    "resources": {
-      "resources/luts/": "luts/"
-    },
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",

@@ -35,6 +35,11 @@ import {
   refreshStoredUploadBuckets,
 } from './utils/uploadBuckets';
 import { refreshComposerBeautyPresets } from './utils/beautyPresets';
+import {
+  handleLutLogout,
+  initializeLutCatalog,
+  synchronizeLutCatalog,
+} from './utils/lutCatalog';
 import { reportUpgradeIfNeeded } from './utils/upgradeReport';
 
 const router = useRouter();
@@ -250,6 +255,7 @@ onMounted(async () => {
     return;
   }
   void refreshStartupPermissions();
+  void initializeLutCatalog();
   void reportUpgradeIfNeeded();
   window.addEventListener('aicut:check-update', handleManualUpdateCheck);
 });
@@ -278,6 +284,7 @@ function handleLoginSuccess() {
       : '/home';
 
   router.replace(redirect);
+  void synchronizeLutCatalog();
   void runAppUpdateCheck();
   void reportUpgradeIfNeeded();
 }
@@ -731,6 +738,7 @@ async function handleUpdateExit() {
 }
 
 function handleLogout() {
+  handleLutLogout();
   localStorage.removeItem('token');
   localStorage.removeItem('userInfo');
   clearStoredUploadBuckets();
@@ -739,6 +747,7 @@ function handleLogout() {
 }
 
 function handleSessionExpiredConfirm() {
+  handleLutLogout();
   localStorage.clear();
   sessionStorage.clear();
   clearCurrentPermissions();

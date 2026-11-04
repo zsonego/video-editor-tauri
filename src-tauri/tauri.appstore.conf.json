@@ -7,8 +7,7 @@
     "category": "Video",
     "resources": {
       "infoplist/": "",
-      "libs/macos/share/": "share/",
-      "resources/luts/": "luts/"
+      "libs/macos/share/": "share/"
     },
     "macOS": {
       "frameworks": [

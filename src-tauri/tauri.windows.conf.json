@@ -7,8 +7,7 @@
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
     "resources": {
-      "libs/windows/": "",
-      "resources/luts/": "luts/"
+      "libs/windows/": ""
     }
   }
 }

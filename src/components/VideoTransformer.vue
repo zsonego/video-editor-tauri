@@ -9,7 +9,13 @@ import {
   watch,
 } from 'vue';
 import { Canvas, Control, FabricImage, controlsUtils } from 'fabric';
-import lutManifest from '../../src-tauri/resources/luts/luts.json';
+import {
+  getLutLocalPath,
+  getLutOption,
+  isLutReady,
+  lutCatalogState,
+  resolveLutIdFromStoredValue,
+} from '../utils/lutCatalog';
 
 const props = defineProps({
   source: { type: String, default: '' },
@@ -108,6 +114,7 @@ const transform = reactive({
 });
 const DEFAULT_BEAUTY_SETTINGS = Object.freeze({
   lutStyle: 'none',
+  lutFile: '',
   lutIntensity: 50,
   skinTone: 'off',
   skinIntensity: 60,
@@ -118,10 +125,7 @@ const DEFAULT_BEAUTY_SETTINGS = Object.freeze({
   oneClickBeauty: false,
 });
 const beauty = reactive({ ...DEFAULT_BEAUTY_SETTINGS });
-const LUT_OPTIONS = Object.freeze(
-  lutManifest.luts.map((lut) => Object.freeze({ ...lut })),
-);
-const LUT_OPTION_IDS = new Set(LUT_OPTIONS.map((lut) => lut.id));
+const LUT_OPTIONS = computed(() => lutCatalogState.options);
 const SKIN_TONE_OPTIONS = Object.freeze([
   { value: 'off', label: '不设置', color: 'transparent' },
   { value: 'natural', label: '白皙', color: '#fdebe2' },
@@ -230,10 +234,13 @@ function emitTimeUpdate() {
 }
 
 function getBeautySettings() {
-  const selectedLut = LUT_OPTIONS.find((lut) => lut.id === beauty.lutStyle);
+  const selectedLut = getLutOption(beauty.lutStyle);
   return {
     ...beauty,
-    lutFile: selectedLut?.file || '',
+    lutFile:
+      beauty.lutStyle === 'none'
+        ? ''
+        : getLutLocalPath(selectedLut?.id) || beauty.lutFile || '',
   };
 }
 
@@ -255,10 +262,12 @@ function emitTransform(changeType = 'transform') {
 
 function syncBeautySettings(values) {
   if (!values || typeof values !== 'object') return;
-  if (values.lutStyle === 'none' || LUT_OPTION_IDS.has(values.lutStyle)) {
-    beauty.lutStyle = values.lutStyle;
-    activeLutStyle = values.lutStyle;
-  }
+  const lutStyle = resolveLutIdFromStoredValue(
+    values.lutStyle || values.lutFile || 'none',
+  );
+  beauty.lutStyle = lutStyle;
+  beauty.lutFile = lutStyle === 'none' ? '' : String(values.lutFile || '');
+  activeLutStyle = lutStyle;
   if (SKIN_TONE_OPTIONS.some((option) => option.value === values.skinTone)) {
     beauty.skinTone = values.skinTone;
   } else if (values.skinTone === 'healthy') {
@@ -288,7 +297,7 @@ function setBeautyPercent(key, event) {
   if (!Number.isFinite(value)) return;
   const max = key === 'saturation' ? 200 : 100;
   beauty[key] = Math.min(max, Math.max(0, value));
-  if (key === 'lutIntensity' && LUT_OPTION_IDS.has(activeLutStyle)) {
+  if (key === 'lutIntensity' && activeLutStyle !== 'none') {
     beauty.lutStyle = activeLutStyle;
   }
   emitTransform('beauty');
@@ -297,8 +306,10 @@ function setBeautyPercent(key, event) {
 function setLutStyle(event) {
   const lutStyle = String(event?.target?.value || 'none');
   activeLutStyle =
-    lutStyle === 'none' || LUT_OPTION_IDS.has(lutStyle) ? lutStyle : 'none';
+    lutStyle === 'none' || isLutReady(lutStyle) ? lutStyle : 'none';
   beauty.lutStyle = activeLutStyle;
+  beauty.lutFile =
+    activeLutStyle === 'none' ? '' : getLutLocalPath(activeLutStyle);
   emitTransform('beauty');
 }
 
@@ -313,6 +324,13 @@ function resetBeauty() {
   activeLutStyle = DEFAULT_BEAUTY_SETTINGS.lutStyle;
   emitTransform('beauty');
 }
+
+watch(
+  () => [beauty.lutStyle, getLutOption(beauty.lutStyle)?.localPath],
+  ([lutStyle, localPath]) => {
+    if (lutStyle !== 'none' && localPath) beauty.lutFile = localPath;
+  },
+);
 
 function restoreProperties(values = null, shouldEmit = true) {
   if (!videoElement || !videoObject || props.propertiesLocked) return false;
@@ -1578,6 +1596,7 @@ defineExpose({
                     v-for="lut in LUT_OPTIONS"
                     :key="lut.id"
                     :value="lut.id"
+                    :disabled="lut.availability !== 'ready'"
                   >
                     {{ lut.name }}
                   </option>

@@ -84,6 +84,12 @@ import {
   parseProjectAudioTracks,
   restoreNarrationAudio,
 } from '../utils/projectAudio';
+import {
+  ensureBeautyLutReady,
+  ensureLutReady,
+  getLutLocalPath,
+  resolveLutIdFromStoredValue,
+} from '../utils/lutCatalog';
 import dingAudio from '../assets/ding.mp3';
 import hotImage from '../assets/hot.png';
 import logoImage from '../assets/logo.png';
@@ -91,7 +97,6 @@ import AccountCenterMenu from '../components/AccountCenterMenu.vue';
 import WholeVideoPreviewModal from '../components/WholeVideoPreviewModal.vue';
 import AppIcon from '../components/AppIcon.vue';
 import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
-import lutManifest from '../../src-tauri/resources/luts/luts.json';
 
 const VideoTransformer = defineAsyncComponent(
   () => import('../components/VideoTransformer.vue'),
@@ -788,31 +793,7 @@ const canceledTemplateDownloadIds = new Set();
 const VIDEO_FRAME_REVEAL_TIME = 0.001;
 const VIDEO_FRAME_REVEAL_TIMEOUT = 2000;
 const BEAUTY_PREVIEW_DEBOUNCE_MS = 300;
-const LUT_FILE_BY_ID = new Map(
-  lutManifest.luts.map((lut) => [String(lut.id), String(lut.file || '')]),
-);
-const LUT_ID_BY_FILE = new Map(
-  lutManifest.luts.map((lut) => [
-    String(lut.file || '').replaceAll('\\', '/').toLowerCase(),
-    String(lut.id),
-  ]),
-);
-
-function lutOptionIdFromStoredValue(value) {
-  const storedValue = String(value || '').trim();
-  if (!storedValue || storedValue === 'none') return 'none';
-  if (LUT_FILE_BY_ID.has(storedValue)) return storedValue;
-  const normalizedValue = storedValue.replaceAll('\\', '/').toLowerCase();
-  for (const [file, id] of LUT_ID_BY_FILE) {
-    if (
-      file &&
-      (normalizedValue === file || normalizedValue.endsWith(`/${file}`))
-    ) {
-      return id;
-    }
-  }
-  return 'none';
-}
+const lutOptionIdFromStoredValue = resolveLutIdFromStoredValue;
 const VIDEO_SOURCE_TYPES = {
   mp4: 'video/mp4',
   m4v: 'video/mp4',
@@ -940,7 +921,7 @@ function normalizeVideoTransformValues(values = null) {
   beauty.lutFile =
     lutStyle === 'none'
       ? ''
-      : String(sourceBeauty.lutFile || LUT_FILE_BY_ID.get(lutStyle) || '');
+      : String(getLutLocalPath(lutStyle) || sourceBeauty.lutFile || '');
 
   return {
     ...defaults,
@@ -3096,6 +3077,10 @@ function parseTemplateAssetProperties(xmlContent, assetId) {
     transformOrigin: readText('transform_origin', 'center'),
     beauty: {
       lutStyle: lutOptionIdFromStoredValue(readText('lut_style', 'none')),
+      lutFile:
+        readText('lut_style', 'none') === 'none'
+          ? ''
+          : readText('lut_style', ''),
       lutIntensity: Math.min(
         100,
         Math.max(0, readNumber('lut_intensity', 0.5) * 100),
@@ -3778,7 +3763,10 @@ function getCurrentAssetTransformValues(assetId, previousVideo = null) {
     beauty.oneClickBeauty = templateValues.beauty.oneClickBeauty;
   }
   const lutStyle = String(beauty.lutStyle || 'none');
-  beauty.lutFile = lutStyle === 'none' ? '' : LUT_FILE_BY_ID.get(lutStyle) || '';
+  beauty.lutFile =
+    lutStyle === 'none'
+      ? ''
+      : String(getLutLocalPath(lutStyle) || beauty.lutFile || '');
 
   return {
     ...values,
@@ -3850,13 +3838,14 @@ async function generateAndApplyImportedVideo(
       ? Math.min(requestedDurationSeconds, Math.max(0, availableDurationSeconds))
       : requestedDurationSeconds;
   const durationMs = Math.max(0, Math.round(durationSeconds * 1000));
+  const readyTransformValues = await ensureBeautyLutReady(transformValues);
 
   onProgress?.(0.5, '正在生成预览视频...');
   const previewResult = await invoke('preview_composer_beauty_file', {
     inputVideoPath: importedVideo.localPath,
     startTimeMs,
     durationMs,
-    params: buildBeautyFileParams(transformValues, assetId, startTimeMs),
+    params: buildBeautyFileParams(readyTransformValues, assetId, startTimeMs),
   });
 
   onProgress?.(0.88, '正在应用预览视频...');
@@ -3864,7 +3853,7 @@ async function generateAndApplyImportedVideo(
     projectDir,
     assetId,
     previewVideoPath: previewResult.outputVideoPath,
-    properties: buildProjectAssetProperties(transformValues),
+    properties: buildProjectAssetProperties(readyTransformValues),
   });
   if (projectDir === activeProjectDir.value) {
     applyActiveProjectXmlUpdate(appliedResult);
@@ -5408,7 +5397,26 @@ async function waitForAssetVideoPreprocessQueueToSettle() {
   }
 }
 
+function collectProjectLutValues(xmlContent) {
+  const content = String(xmlContent || '').trim();
+  if (!content) return [];
+  const xml = new DOMParser().parseFromString(content, 'text/xml');
+  if (xml.querySelector('parsererror')) return [];
+  return Array.from(xml.querySelectorAll('property > lut_style'))
+    .map((element) => String(element.textContent || '').trim())
+    .filter((value) => value && value !== 'none');
+}
+
+async function ensureActiveProjectLutsReady() {
+  const lutValues = new Set([
+    ...collectProjectLutValues(activeTemplateLocalInfo.value?.xmlContent),
+    ...collectProjectLutValues(activeProjectFileXmlContent.value),
+  ]);
+  await Promise.all(Array.from(lutValues, (value) => ensureLutReady(value)));
+}
+
 async function processCurrentDirtyAssetVideoBeforeCompose() {
+  await ensureActiveProjectLutsReady();
   await flushSelectedVideoOffsetPersist();
   await flushPendingAssetPropertyUpdates();
   enqueueCurrentDirtyAssetVideo();
@@ -5455,12 +5463,13 @@ function finishAssetVideoPreprocessProgressIfIdle() {
 }
 
 async function processAssetVideoPreprocessTask(task) {
+  const readyValues = await ensureBeautyLutReady(task.values);
   const result = await invoke('preview_composer_beauty_file', {
     inputVideoPath: task.videoPath,
     startTimeMs: task.startTimeMs,
     durationMs: task.durationMs,
     params: buildBeautyFileParams(
-      task.values,
+      readyValues,
       task.assetId,
       task.startTimeMs,
     ),
@@ -5497,7 +5506,7 @@ async function processAssetVideoPreprocessTask(task) {
     projectDir: task.projectDir,
     assetId: task.assetId,
     previewVideoPath: result.outputVideoPath,
-    properties: buildProjectAssetProperties(task.values),
+    properties: buildProjectAssetProperties(readyValues),
   });
   if (
     task.projectDir === activeProjectDir.value &&
@@ -5610,6 +5619,11 @@ function flushPendingAssetPropertyUpdates() {
       const [assetId, update] = pendingAssetPropertyUpdates.entries().next().value;
       pendingAssetPropertyUpdates.delete(assetId);
       try {
+        if (update.properties.lut_style !== 'none') {
+          update.properties.lut_style = await ensureLutReady(
+            update.properties.lut_style,
+          );
+        }
         const xmlUpdate = await invoke('update_project_asset_properties', {
           projectDir: update.projectDir,
           assetId: update.assetId,
@@ -5879,15 +5893,16 @@ async function handleApplyGeneratedVideo(values) {
 
   generatedVideoApplying.value = true;
   try {
+    const readyValues = await ensureBeautyLutReady(
+      values || videoTransformerRef.value?.getTransform?.() || {},
+    );
     cancelAssetVideoPreprocessTasks(assetId);
     await flushPendingAssetPropertyUpdates();
     const result = await invoke('apply_project_asset_generated_video', {
       projectDir,
       assetId,
       previewVideoPath,
-      properties: buildProjectAssetProperties(
-        values || videoTransformerRef.value?.getTransform?.() || {},
-      ),
+      properties: buildProjectAssetProperties(readyValues),
     });
     if (projectDir === activeProjectDir.value) {
       applyActiveProjectXmlUpdate(result);
@@ -5959,10 +5974,11 @@ async function processPendingBeautyPreview() {
   pendingBeautyPreview = null;
   beautyFramePreviewLoading.value = true;
   try {
+    const readyValues = await ensureBeautyLutReady(request.values);
     const result = await invoke('preview_composer_beauty_frame', {
       inputVideoPath: request.videoPath,
       timestampMs: request.timestampMs,
-      params: buildBeautyFrameParams(request.values, request.assetId),
+      params: buildBeautyFrameParams(readyValues, request.assetId),
     });
     if (
       request.generation !== beautyPreviewGeneration ||
@@ -6202,6 +6218,7 @@ async function initializeProjectAssetProperties() {
       const currentValues = normalizeVideoTransformValues(
         getPersistedAssetTransformValues(assetId),
       );
+      const readyValues = await ensureBeautyLutReady(currentValues);
       const generatepath = parseTemplateAssetGeneratePath(
         activeTemplateLocalInfo.value?.xmlContent,
         assetId,
@@ -6210,12 +6227,12 @@ async function initializeProjectAssetProperties() {
         projectDir: activeProjectDir.value,
         assetId,
         properties: {
-          ...buildProjectAssetProperties(currentValues),
+          ...buildProjectAssetProperties(readyValues),
           ...(generatepath ? { generatepath } : {}),
         },
       });
       applyActiveProjectXmlUpdate(xmlUpdate);
-      videoTransformStateCache[video.id] = currentValues;
+      videoTransformStateCache[video.id] = readyValues;
     }
   }
 }
@@ -7642,6 +7659,7 @@ async function startExportProgress() {
 
   try {
     console.log('[export] preprocessing materials before compose');
+    await ensureActiveProjectLutsReady();
     await ensureAllMaterialVideosPreprocessedWithDialog();
 
     // Preparation can fail (expired URL/network). Do it before recording/deducting export.

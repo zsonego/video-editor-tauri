@@ -911,6 +911,14 @@ struct DownloadedTemplateAsset {
     local_path: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadedLutFile {
+    lut_id: String,
+    local_path: String,
+    file_extension: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProjectAreaOffsetUpdate {
@@ -8801,29 +8809,51 @@ fn finite_or(value: f64, fallback: f64) -> f64 {
     }
 }
 
-fn resolve_lut_resource_file_path(app: &AppHandle, lut_file: &str) -> Result<String, String> {
-    let relative_path = Path::new(lut_file.trim());
-    if relative_path.as_os_str().is_empty()
-        || relative_path.is_absolute()
-        || relative_path.components().any(|component| {
-            !matches!(
-                component,
-                std::path::Component::Normal(_) | std::path::Component::CurDir
-            )
-        })
+const LUT_CACHE_MANIFEST_FILE_NAME: &str = "manifest.json";
+const SUPPORTED_LUT_EXTENSIONS: [&str; 5] = ["cube", "3dl", "dat", "m3d", "csp"];
+
+fn lut_cache_root(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|path| path.join("luts"))
+        .map_err(|error| format!("LUT 应用数据目录不可用: {error}"))
+}
+
+fn validate_lut_id(lut_id: &str) -> Result<String, String> {
+    let value = lut_id.trim();
+    if value.is_empty()
+        || value == "."
+        || value == ".."
+        || !value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
     {
-        return Err("LUT 文件路径无效".to_string());
+        return Err("LUT ID 无效".to_string());
+    }
+    Ok(value.to_string())
+}
+
+fn validate_lut_extension(extension: &str) -> Result<String, String> {
+    let value = extension
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    if !SUPPORTED_LUT_EXTENSIONS.contains(&value.as_str()) {
+        return Err(format!("LUT 文件格式不受支持: {value}"));
+    }
+    Ok(value)
+}
+
+fn resolve_lut_resource_file_path(app: &AppHandle, lut_file: &str) -> Result<String, String> {
+    let configured_path = Path::new(lut_file.trim());
+    if configured_path.as_os_str().is_empty() || !configured_path.is_absolute() {
+        return Err("LUT 文件必须使用应用数据目录中的绝对路径".to_string());
     }
 
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .map_err(|error| error.to_string())?;
-    let lut_root = fs::canonicalize(resource_dir.join("luts"))
-        .map_err(|error| format!("LUT 资源目录不可用: {error}"))?;
-    let relative_lut_path = relative_path.strip_prefix("luts").unwrap_or(relative_path);
-    let lut_path = fs::canonicalize(lut_root.join(relative_lut_path))
-        .map_err(|error| format!("LUT 文件不存在: {error}"))?;
+    let lut_root = fs::canonicalize(lut_cache_root(app)?)
+        .map_err(|error| format!("LUT 缓存目录不可用: {error}"))?;
+    let lut_path =
+        fs::canonicalize(configured_path).map_err(|error| format!("LUT 文件不存在: {error}"))?;
     if !lut_path.starts_with(&lut_root) || !lut_path.is_file() {
         return Err("LUT 文件路径无效".to_string());
     }
@@ -8832,11 +8862,112 @@ fn resolve_lut_resource_file_path(app: &AppHandle, lut_file: &str) -> Result<Str
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if !matches!(extension.as_str(), "cube" | "3dl" | "dat" | "m3d" | "csp") {
+    if !SUPPORTED_LUT_EXTENSIONS.contains(&extension.as_str()) {
         return Err("LUT 文件格式不受支持".to_string());
     }
 
     Ok(path_to_xml_filepath(lut_path))
+}
+
+#[tauri::command]
+fn read_lut_cache_manifest(app: AppHandle) -> Result<Option<String>, String> {
+    let manifest_path = lut_cache_root(&app)?.join(LUT_CACHE_MANIFEST_FILE_NAME);
+    if !manifest_path.is_file() {
+        return Ok(None);
+    }
+    fs::read_to_string(manifest_path)
+        .map(Some)
+        .map_err(|error| format!("读取 LUT 缓存清单失败: {error}"))
+}
+
+#[tauri::command]
+fn write_lut_cache_manifest(app: AppHandle, manifest_json: String) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(&manifest_json)
+        .map_err(|error| format!("LUT 缓存清单格式无效: {error}"))?;
+    let root = lut_cache_root(&app)?;
+    fs::create_dir_all(&root).map_err(|error| format!("创建 LUT 缓存目录失败: {error}"))?;
+    let manifest_path = root.join(LUT_CACHE_MANIFEST_FILE_NAME);
+    let staging_path = root.join(format!("{LUT_CACHE_MANIFEST_FILE_NAME}.part"));
+    fs::write(&staging_path, manifest_json)
+        .map_err(|error| format!("写入 LUT 缓存清单失败: {error}"))?;
+    if manifest_path.exists() {
+        fs::remove_file(&manifest_path)
+            .map_err(|error| format!("替换 LUT 缓存清单失败: {error}"))?;
+    }
+    fs::rename(&staging_path, &manifest_path)
+        .map_err(|error| format!("保存 LUT 缓存清单失败: {error}"))
+}
+
+#[tauri::command]
+async fn download_lut_file(
+    app: AppHandle,
+    lut_id: String,
+    file_extension: String,
+    download_url: String,
+) -> Result<DownloadedLutFile, String> {
+    let lut_id = validate_lut_id(&lut_id)?;
+    let file_extension = validate_lut_extension(&file_extension)?;
+    if download_url.trim().is_empty() {
+        return Err("LUT 下载地址为空".to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = lut_cache_root(&app)?;
+        fs::create_dir_all(&root).map_err(|error| format!("创建 LUT 缓存目录失败: {error}"))?;
+        let lut_dir = root.join(&lut_id);
+        if lut_dir.exists() {
+            fs::remove_dir_all(&lut_dir)
+                .map_err(|error| format!("删除旧 LUT 文件失败: {error}"))?;
+        }
+        fs::create_dir_all(&lut_dir).map_err(|error| format!("创建 LUT 下载目录失败: {error}"))?;
+
+        let output_path = lut_dir.join(format!("lut.{file_extension}"));
+        let partial_path = lut_dir.join(format!("lut.{file_extension}.part"));
+        let result = (|| {
+            let client = reqwest::blocking::Client::builder()
+                .connect_timeout(Duration::from_secs(20))
+                .timeout(Duration::from_secs(10 * 60))
+                .build()
+                .map_err(|error| format!("创建 LUT 下载客户端失败: {error}"))?;
+            let mut response = client
+                .get(download_url.trim())
+                .send()
+                .map_err(bos_request_error)?;
+            if !response.status().is_success() {
+                return Err(format!(
+                    "LUT 下载失败 (HTTP {})",
+                    response.status().as_u16()
+                ));
+            }
+
+            let mut output = fs::File::create(&partial_path)
+                .map_err(|error| format!("创建 LUT 临时文件失败: {error}"))?;
+            let downloaded = io::copy(&mut response, &mut output)
+                .map_err(|error| format!("写入 LUT 文件失败: {error}"))?;
+            output
+                .flush()
+                .map_err(|error| format!("刷新 LUT 文件失败: {error}"))?;
+            if downloaded == 0 {
+                return Err("下载的 LUT 文件为空".to_string());
+            }
+            fs::rename(&partial_path, &output_path)
+                .map_err(|error| format!("保存 LUT 文件失败: {error}"))?;
+            let local_path = fs::canonicalize(&output_path)
+                .map_err(|error| format!("读取 LUT 本地路径失败: {error}"))?;
+            Ok(DownloadedLutFile {
+                lut_id: lut_id.clone(),
+                local_path: path_to_xml_filepath(local_path),
+                file_extension: file_extension.clone(),
+            })
+        })();
+
+        if result.is_err() {
+            let _ = fs::remove_file(&partial_path);
+        }
+        result
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -9581,6 +9712,9 @@ pub fn run() {
             get_bos_upload_file_size,
             read_bos_upload_file_chunk,
             generate_asset_thumbnail,
+            read_lut_cache_manifest,
+            write_lut_cache_manifest,
+            download_lut_file,
             resolve_lut_resource_path,
             preview_composer_beauty_frame,
             preview_composer_beauty_file,
@@ -9603,6 +9737,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_downloaded_lut_identifiers_and_extensions() {
+        assert_eq!(validate_lut_id("3").expect("numeric lut id"), "3");
+        assert_eq!(
+            validate_lut_id("tenant_lut-9").expect("safe lut id"),
+            "tenant_lut-9"
+        );
+        assert!(validate_lut_id("../3").is_err());
+        assert!(validate_lut_id("3/other").is_err());
+        assert_eq!(
+            validate_lut_extension(".3DL").expect("supported extension"),
+            "3dl"
+        );
+        assert!(validate_lut_extension("zip").is_err());
+    }
 
     #[test]
     fn adapts_each_area_speed_and_restores_original_after_longer_replacement() {
