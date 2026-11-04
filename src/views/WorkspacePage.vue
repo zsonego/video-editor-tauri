@@ -5873,6 +5873,8 @@ async function handleRestoreAssetProperties() {
     if (restored !== true) {
       throw new Error('当前视频尚未准备好');
     }
+    restoreTimelineSelectionToCenter();
+    scheduleBeautyPreview(restoredProperties);
     systemMessage.success('已还原为初始化状态');
   } catch (error) {
     systemMessage.error(error?.message || '属性还原失败');
@@ -6022,6 +6024,22 @@ function syncPlayheadToTimelineStart() {
     totalDuration,
     Math.max(0, Number(timeline.startTime) || 0),
   );
+}
+
+function restoreTimelineSelectionToCenter() {
+  const totalDuration = Math.max(0, Number(timeline.totalDuration) || 0);
+  const selectedDuration = Math.min(
+    totalDuration,
+    Math.max(0, Number(timeline.selectedDuration) || 0),
+  );
+  timeline.startTime = clampTimelineStart(
+    Math.max(0, (totalDuration - selectedDuration) / 2),
+  );
+  cacheCurrentVideoTimelineState();
+  syncPlayheadToTimelineStart();
+  playerCurrentTime.value = timelinePlayheadTime.value;
+  seekMainPlayerToTimelineTime(timeline.startTime);
+  scheduleSelectedVideoOffsetPersist();
 }
 
 function seekMainPlayerToTimelineTime(targetTime) {
