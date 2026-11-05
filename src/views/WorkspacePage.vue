@@ -732,12 +732,10 @@ const pendingRepeatImport = ref(null);
 const newbornBeautyConfirmVisible = ref(false);
 const newbornBeautyApplyAll = ref(false);
 const newbornBeautyConfirming = ref(false);
-const importProcessingVisible = ref(false);
-const importProcessingProgress = ref(0);
-const importProcessingStatus = ref('正在准备处理视频...');
-const importProcessingFileName = ref('');
-const importProcessingCurrent = ref(0);
-const importProcessingTotal = ref(0);
+const materialImportRunning = ref(false);
+const materialImportPendingCount = ref(0);
+const activeOneClickImportTargetKey = ref('');
+const materialSlotTaskStates = reactive({});
 const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
 const specialMediaAssetControllers = new Map();
@@ -757,6 +755,8 @@ let exportFinishedAudioBufferLoading = null;
 let exportFinishedSoundKeepAlive = null;
 let projectPreviewProgressUnlisten = null;
 let pendingNewbornMaterialAction = null;
+let activeMaterialImportController = null;
+let materialImportTaskSequence = 0;
 let timelineMoveHandler = null;
 let timelineUpHandler = null;
 let timelinePlayheadMoveHandler = null;
@@ -1365,11 +1365,17 @@ const selectedVideoPropertiesLocked = computed(
   () =>
     activeProjectHasPaid.value ||
     selectedVideoOnlineOnly.value ||
+    materialImportRunning.value ||
     Boolean(selectedVideoGeneratePath.value),
 );
 const activeProjectReadOnly = computed(() => activeProjectHasPaid.value);
 const projectAudioControlsLocked = computed(() =>
-  activeProjectReadOnly.value || projectAudioPreparing.value || projectPreviewRunning.value || exportPreparing.value || exportRunning.value,
+  activeProjectReadOnly.value ||
+  materialImportRunning.value ||
+  projectAudioPreparing.value ||
+  projectPreviewRunning.value ||
+  exportPreparing.value ||
+  exportRunning.value,
 );
 const defaultTemplateConfirmTitle = computed(() =>
   pendingDefaultTemplateAction.value === 'preview' ? '确认预览' : '确认导出',
@@ -1398,6 +1404,7 @@ function statusMeta(status) {
 }
 
 async function goHome() {
+  if (blockWhileMaterialImporting()) return;
   if (!(await saveProjectAudioBeforeLeaving())) return;
   await flushPendingAssetPropertyUpdates();
   cancelSpecialMediaAssetProcessing();
@@ -1456,6 +1463,7 @@ async function goHome() {
 }
 
 async function selectCategory(index) {
+  if (blockWhileMaterialImporting()) return;
   draftLibraryVisible.value = false;
   finishedLibraryVisible.value = false;
   resetDraftBatchDelete();
@@ -1792,6 +1800,7 @@ async function prepareTemplateAssetsWithBosUrls({
 }
 
 async function openTemplatePreview(topic) {
+  if (blockWhileMaterialImporting()) return;
   if (templateDetailLoading.value) {
     return;
   }
@@ -2751,6 +2760,7 @@ async function startEditing() {
 }
 
 async function handleSidebarBack() {
+  if (blockWhileMaterialImporting()) return;
   if (!(await saveProjectAudioBeforeLeaving())) return;
   await flushPendingAssetPropertyUpdates();
   if (currentViewState.value === 'import') {
@@ -3660,11 +3670,7 @@ function clearProjectEditingState() {
   pendingRepeatImport.value = null;
   importRepeatConfirmVisible.value = false;
   resetNewbornBeautyConfirmation();
-  importProcessingVisible.value = false;
-  importProcessingProgress.value = 0;
-  importProcessingFileName.value = '';
-  importProcessingCurrent.value = 0;
-  importProcessingTotal.value = 0;
+  clearMaterialImportTaskViewState();
   collapsedSegmentCollectionIds.value = new Set();
   resetMainPlayer();
 }
@@ -3706,39 +3712,158 @@ function getVideoMetadata(source) {
   });
 }
 
-function beginImportProcessing(total) {
-  importProcessingTotal.value = Math.max(1, Number(total) || 1);
-  importProcessingCurrent.value = 1;
-  importProcessingProgress.value = 0;
-  importProcessingFileName.value = '';
-  importProcessingStatus.value = '正在准备处理视频...';
-  importProcessingVisible.value = true;
+function getMaterialSlotKey(segment, videoIndex) {
+  return `${String(segment?.id || 'segment')}::${Math.max(0, Number(videoIndex) || 0)}`;
 }
 
-function updateImportProcessing(itemIndex, fileName, phase, status) {
-  const total = Math.max(1, importProcessingTotal.value);
-  const normalizedIndex = Math.min(
-    total - 1,
-    Math.max(0, Number(itemIndex) || 0),
-  );
-  const normalizedPhase = Math.min(1, Math.max(0, Number(phase) || 0));
-  importProcessingCurrent.value = normalizedIndex + 1;
-  importProcessingFileName.value = fileName || '';
-  importProcessingStatus.value = status || '正在处理视频...';
-  importProcessingProgress.value = Math.min(
-    100,
-    Math.round(((normalizedIndex + normalizedPhase) / total) * 100),
+function getMaterialSlotTaskState(segment, videoIndex) {
+  return materialSlotTaskStates[getMaterialSlotKey(segment, videoIndex)] || null;
+}
+
+function isMaterialSlotProcessing(segment, videoIndex) {
+  return Boolean(getMaterialSlotTaskState(segment, videoIndex));
+}
+
+function getMaterialSlotDisplayName(segment, video, videoIndex) {
+  return (
+    getMaterialSlotTaskState(segment, videoIndex)?.fileName ||
+    video?.name ||
+    `素材 ${videoIndex + 1}`
   );
 }
 
-function finishImportProcessing() {
-  importProcessingProgress.value = 100;
-  importProcessingStatus.value = '视频处理完成';
-  importProcessingVisible.value = false;
+function getMaterialSlotStatusLabel(segment, videoIndex) {
+  return getMaterialSlotTaskState(segment, videoIndex)?.status === 'processing'
+    ? '处理中'
+    : '等待处理';
 }
 
-function failImportProcessing() {
-  importProcessingVisible.value = false;
+function getOneClickImportTargetKey(target) {
+  const normalizedTarget = normalizeOneClickImportTarget(target);
+  const targetId = String(normalizedTarget.value?.id || '').trim();
+  return targetId ? `${normalizedTarget.kind}:${targetId}` : '';
+}
+
+function isOneClickImportCancelVisible(target) {
+  const targetKey = getOneClickImportTargetKey(target);
+  return Boolean(
+    materialImportRunning.value &&
+      materialImportPendingCount.value > 0 &&
+      targetKey &&
+      targetKey === activeOneClickImportTargetKey.value,
+  );
+}
+
+function clearMaterialSlotTaskState(slotKey, taskId = null) {
+  const state = materialSlotTaskStates[slotKey];
+  if (!state || (taskId !== null && state.taskId !== taskId)) return;
+  delete materialSlotTaskStates[slotKey];
+}
+
+function clearMaterialImportTaskViewState() {
+  for (const slotKey of Object.keys(materialSlotTaskStates)) {
+    delete materialSlotTaskStates[slotKey];
+  }
+  materialImportPendingCount.value = 0;
+  activeOneClickImportTargetKey.value = '';
+  if (!activeMaterialImportController) materialImportRunning.value = false;
+}
+
+function startMaterialImportController(assignments, { kind, target = null }) {
+  if (materialImportRunning.value) {
+    throw new Error('已有素材正在处理，请稍候');
+  }
+
+  const taskId = ++materialImportTaskSequence;
+  const normalizedAssignments = assignments.map((assignment) => ({
+    ...assignment,
+    slotKey: getMaterialSlotKey(assignment.segment, assignment.slotIndex),
+  }));
+  const controller = {
+    taskId,
+    kind,
+    targetKey: kind === 'one-click' ? getOneClickImportTargetKey(target) : '',
+    assignments: normalizedAssignments,
+    queuedSlotKeys: new Set(
+      normalizedAssignments.map((assignment) => assignment.slotKey),
+    ),
+    currentSlotKey: '',
+    cancelRequested: false,
+  };
+
+  for (const assignment of normalizedAssignments) {
+    materialSlotTaskStates[assignment.slotKey] = {
+      taskId,
+      status: 'queued',
+      fileName: getFileNameFromPath(assignment.filePath),
+    };
+  }
+
+  activeMaterialImportController = controller;
+  materialImportRunning.value = true;
+  activeOneClickImportTargetKey.value = controller.targetKey;
+  materialImportPendingCount.value =
+    kind === 'one-click' ? controller.queuedSlotKeys.size : 0;
+  return controller;
+}
+
+function activateMaterialImportAssignment(controller, assignment) {
+  controller.queuedSlotKeys.delete(assignment.slotKey);
+  controller.currentSlotKey = assignment.slotKey;
+  materialSlotTaskStates[assignment.slotKey] = {
+    taskId: controller.taskId,
+    status: 'processing',
+    fileName: getFileNameFromPath(assignment.filePath),
+  };
+  materialImportPendingCount.value =
+    controller.kind === 'one-click' ? controller.queuedSlotKeys.size : 0;
+}
+
+function clearQueuedMaterialImportAssignments(controller) {
+  for (const slotKey of controller.queuedSlotKeys) {
+    clearMaterialSlotTaskState(slotKey, controller.taskId);
+  }
+  controller.queuedSlotKeys.clear();
+  materialImportPendingCount.value = 0;
+}
+
+function finishMaterialImportController(controller) {
+  for (const assignment of controller.assignments) {
+    clearMaterialSlotTaskState(assignment.slotKey, controller.taskId);
+  }
+  if (activeMaterialImportController === controller) {
+    activeMaterialImportController = null;
+    materialImportRunning.value = false;
+    materialImportPendingCount.value = 0;
+    activeOneClickImportTargetKey.value = '';
+  }
+}
+
+function cancelOneClickImport(target) {
+  const controller = activeMaterialImportController;
+  if (
+    !controller ||
+    controller.kind !== 'one-click' ||
+    controller.targetKey !== getOneClickImportTargetKey(target) ||
+    controller.queuedSlotKeys.size === 0
+  ) {
+    return;
+  }
+
+  controller.cancelRequested = true;
+  clearQueuedMaterialImportAssignments(controller);
+  systemMessage.info('已取消排队中尚未处理的素材');
+}
+
+function blockWhileMaterialImporting() {
+  if (!materialImportRunning.value) return false;
+  systemMessage.info('素材正在处理中，请等待当前素材处理完成');
+  return true;
+}
+
+function handleMaterialVideoItemClick(segment, video, videoIndex) {
+  if (isMaterialSlotProcessing(segment, videoIndex)) return;
+  selectVideoForTimeline(video, segment.name);
 }
 
 function getCurrentAssetTransformValues(assetId, previousVideo = null) {
@@ -3974,31 +4099,6 @@ async function ensureAllMaterialVideosPreprocessed(onProgress) {
   return { generatedCount: total };
 }
 
-async function ensureAllMaterialVideosPreprocessedWithDialog() {
-  let processingDialogStarted = false;
-  try {
-    const result = await ensureAllMaterialVideosPreprocessed(
-      ({ current, total, phase, status, video }) => {
-        if (!processingDialogStarted) {
-          beginImportProcessing(total);
-          processingDialogStarted = true;
-        }
-        updateImportProcessing(
-          current - 1,
-          video?.name || '',
-          phase,
-          status || '正在预处理素材...',
-        );
-      },
-    );
-    if (processingDialogStarted) finishImportProcessing();
-    return result;
-  } catch (error) {
-    if (processingDialogStarted) failImportProcessing();
-    throw error;
-  }
-}
-
 async function pickVideoPaths(multiple) {
   const selected = await openDialog({
     multiple,
@@ -4168,12 +4268,17 @@ async function deleteProjectAssetFiles(assetPaths) {
 }
 
 async function deleteReplacedProjectAssets(previousVideos, nextVideos = []) {
-  const nextPaths = new Set(
+  const retainedPaths = new Set(
     nextVideos.map((video) => video?.localPath).filter(Boolean),
   );
+  for (const state of Object.values(segmentImportState)) {
+    for (const video of state?.videos || []) {
+      if (video?.localPath) retainedPaths.add(video.localPath);
+    }
+  }
   const stalePaths = previousVideos
     .map((video) => video?.localPath)
-    .filter((localPath) => localPath && !nextPaths.has(localPath));
+    .filter((localPath) => localPath && !retainedPaths.has(localPath));
 
   await deleteProjectAssetFiles([...new Set(stalePaths)]);
 }
@@ -4305,121 +4410,131 @@ function getOneClickImportSlots(target, mode = 'overwrite') {
   });
 }
 
-async function importPathsIntoSlots(slots, filePaths) {
-  if (activeProjectReadOnly.value) return false;
+async function processMaterialImportAssignment(assignment) {
+  const { segment, slotIndex, filePath } = assignment;
+  const previousState = getSegmentImportState(segment.id);
+  const videos = [...previousState.videos];
+  const previousVideo = videos[slotIndex];
+  const assetId =
+    previousVideo?.assetId || segment.defaultAssets?.[slotIndex]?.id || '';
+  cancelAssetVideoPreprocessTasks(assetId);
+  await waitForActiveAssetVideoPreprocessTasks([assetId]);
+  const transformValues = getCurrentAssetTransformValues(
+    assetId,
+    previousVideo,
+  );
+  const importedVideo = await createImportedVideoFromPath(
+    filePath,
+    `${segment.id}-${slotIndex}-${Date.now()}`,
+    assetId,
+    { transformValues },
+  );
+  await adaptImportedVideoSpeed(importedVideo);
+
+  videos[slotIndex] = importedVideo;
+  const targetCount = Number(segment.count) || 0;
+  segmentImportState[segment.id] = {
+    imported:
+      targetCount > 0 &&
+      Array.from(
+        { length: targetCount },
+        (_, currentSlotIndex) => videos[currentSlotIndex],
+      ).every(isProjectImportedVideo),
+    videos,
+  };
+  refreshInvalidDurationVideoState();
+
+  try {
+    await deleteReplacedProjectAssets(
+      previousVideo ? [previousVideo] : [],
+      [importedVideo],
+    );
+  } catch (error) {
+    systemMessage.error(error?.message || '旧素材清理失败');
+  }
+  if (previousVideo) revokeImportedVideo(previousVideo);
+  return importedVideo;
+}
+
+async function runMaterialImportAssignments(
+  assignments,
+  { kind, target = null },
+) {
+  const controller = startMaterialImportController(assignments, {
+    kind,
+    target,
+  });
+  const completed = [];
+  const firstAssignment = controller.assignments[0];
+  if (firstAssignment) {
+    activateMaterialImportAssignment(controller, firstAssignment);
+  }
+
+  try {
+    await flushPendingAssetPropertyUpdates();
+    for (const [index, assignment] of controller.assignments.entries()) {
+      if (index > 0) {
+        if (controller.cancelRequested) break;
+        activateMaterialImportAssignment(controller, assignment);
+      }
+
+      try {
+        const importedVideo = await processMaterialImportAssignment(assignment);
+        completed.push({
+          importedVideo,
+          segment: assignment.segment,
+        });
+        clearMaterialSlotTaskState(assignment.slotKey, controller.taskId);
+        controller.currentSlotKey = '';
+      } catch (error) {
+        clearMaterialSlotTaskState(assignment.slotKey, controller.taskId);
+        controller.currentSlotKey = '';
+        controller.cancelRequested = true;
+        clearQueuedMaterialImportAssignments(controller);
+        throw error;
+      }
+    }
+
+    return {
+      completed,
+      canceled: controller.cancelRequested,
+    };
+  } finally {
+    finishMaterialImportController(controller);
+  }
+}
+
+async function importPathsIntoSlots(slots, filePaths, target) {
+  if (activeProjectReadOnly.value || materialImportRunning.value) return false;
   const assignments = slots.slice(0, filePaths.length).map((slot, index) => ({
     ...slot,
     filePath: filePaths[index],
   }));
   if (assignments.length === 0) return false;
 
-  await flushPendingAssetPropertyUpdates();
-  const affectedAssetIds = [
-    ...new Set(
-      assignments
-        .map(({ segment, slotIndex }) =>
-          String(segment.defaultAssets?.[slotIndex]?.id || '').trim(),
-        )
-        .filter(Boolean),
-    ),
-  ];
-  affectedAssetIds.forEach(cancelAssetVideoPreprocessTasks);
-  await waitForActiveAssetVideoPreprocessTasks(affectedAssetIds);
-  beginImportProcessing(assignments.length);
-
-  const assignmentsBySegment = new Map();
-  assignments.forEach((assignment) => {
-    const segmentAssignments =
-      assignmentsBySegment.get(assignment.segment.id) || [];
-    segmentAssignments.push(assignment);
-    assignmentsBySegment.set(assignment.segment.id, segmentAssignments);
-  });
-
-  let firstImportedVideo = null;
-  let firstImportedSegment = null;
-  let processingIndex = 0;
-
-  for (const segmentAssignments of assignmentsBySegment.values()) {
-    const segment = segmentAssignments[0].segment;
-    const previousState = getSegmentImportState(segment.id);
-    const videos = [...previousState.videos];
-    const replacedVideos = [];
-    const importedVideos = [];
-
-    try {
-      for (const { filePath, slotIndex } of segmentAssignments) {
-        const assetId = segment.defaultAssets?.[slotIndex]?.id || '';
-        const previousVideo = videos[slotIndex];
-        const transformValues = getCurrentAssetTransformValues(
-          assetId,
-          previousVideo,
-        );
-        const processingFileName = getFileNameFromPath(filePath);
-        updateImportProcessing(
-          processingIndex,
-          processingFileName,
-          0,
-          '正在准备导入视频...',
-        );
-        const importedVideo = await createImportedVideoFromPath(
-          filePath,
-          `${segment.id}-${slotIndex}`,
-          assetId,
-          {
-            transformValues,
-            onProgress: (phase, status) =>
-              updateImportProcessing(
-                processingIndex,
-                processingFileName,
-                phase,
-                status,
-              ),
-          },
-        );
-        await adaptImportedVideoSpeed(importedVideo);
-        if (previousVideo) replacedVideos.push(previousVideo);
-        videos[slotIndex] = importedVideo;
-        importedVideos.push(importedVideo);
-        firstImportedVideo ||= importedVideo;
-        firstImportedSegment ||= segment;
-        processingIndex += 1;
-      }
-    } catch (error) {
-      failImportProcessing();
-      console.error('[import] 素材导入失败', error);
-      systemMessage.error(getImportErrorMessage(error, '素材导入失败'));
-      return false;
+  try {
+    const result = await runMaterialImportAssignments(assignments, {
+      kind: 'one-click',
+      target,
+    });
+    const firstCompleted = result.completed[0];
+    if (firstCompleted) {
+      selectVideoForTimeline(
+        firstCompleted.importedVideo,
+        firstCompleted.segment.name,
+      );
     }
-
-    try {
-      await deleteReplacedProjectAssets(replacedVideos, importedVideos);
-    } catch (error) {
-      systemMessage.error(error?.message || '旧素材清理失败');
-    }
-
-    replacedVideos.forEach(revokeImportedVideo);
-    const targetCount = Number(segment.count) || 0;
-    segmentImportState[segment.id] = {
-      imported:
-        targetCount > 0 &&
-        Array.from(
-          { length: targetCount },
-          (_, slotIndex) => videos[slotIndex],
-        ).every(isProjectImportedVideo),
-      videos,
-    };
+    return !result.canceled;
+  } catch (error) {
+    console.error('[import] 素材导入失败', error);
+    systemMessage.error(getImportErrorMessage(error, '素材导入失败'));
+    return false;
   }
-
-  refreshInvalidDurationVideoState();
-  if (firstImportedVideo && firstImportedSegment) {
-    selectVideoForTimeline(firstImportedVideo, firstImportedSegment.name);
-  }
-  finishImportProcessing();
-  return true;
 }
 
 async function executeOneClickImport(target, mode, filePaths, repeat = false) {
-  const slots = getOneClickImportSlots(target, mode)
+  const slots = getOneClickImportSlots(target, mode);
+  const durationRankedSlots = slots
     .map((slot, index) => ({
       ...slot,
       originalIndex: index,
@@ -4433,10 +4548,28 @@ async function executeOneClickImport(target, mode, filePaths, repeat = false) {
         first.originalIndex - second.originalIndex,
     );
   const sortedFilePaths = await sortVideoPathsByDuration(filePaths);
-  const pathsToImport = repeat
+  const rankedPaths = repeat
     ? buildFilledImportPaths(sortedFilePaths, slots.length)
     : sortedFilePaths.slice(0, slots.length);
-  const imported = await importPathsIntoSlots(slots, pathsToImport);
+  const pathBySlotKey = new Map(
+    durationRankedSlots
+      .slice(0, rankedPaths.length)
+      .map((slot, index) => [
+        getMaterialSlotKey(slot.segment, slot.slotIndex),
+        rankedPaths[index],
+      ]),
+  );
+  const orderedSlots = slots.filter((slot) =>
+    pathBySlotKey.has(getMaterialSlotKey(slot.segment, slot.slotIndex)),
+  );
+  const pathsToImport = orderedSlots.map((slot) =>
+    pathBySlotKey.get(getMaterialSlotKey(slot.segment, slot.slotIndex)),
+  );
+  const imported = await importPathsIntoSlots(
+    orderedSlots,
+    pathsToImport,
+    target,
+  );
   const normalizedTarget = normalizeOneClickImportTarget(target);
 
   if (imported && normalizedTarget.kind === 'group') {
@@ -4458,7 +4591,7 @@ async function continueOneClickImportAfterSelection(target, mode, filePaths) {
 }
 
 async function openOneClickImportFilePicker(target, mode = 'overwrite') {
-  if (activeProjectReadOnly.value) return;
+  if (activeProjectReadOnly.value || materialImportRunning.value) return;
   const filePaths = await pickVideoPaths(true);
   if (filePaths.length === 0) return;
   if (getOneClickImportSlots(target, mode).length === 0) return;
@@ -4469,7 +4602,7 @@ async function openOneClickImportFilePicker(target, mode = 'overwrite') {
 }
 
 function requestOneClickImportTarget(target) {
-  if (activeProjectReadOnly.value) return;
+  if (activeProjectReadOnly.value || materialImportRunning.value) return;
   const normalizedTarget = normalizeOneClickImportTarget(target);
   if (
     hasImportedVideoInOneClickTarget(normalizedTarget) &&
@@ -4868,6 +5001,7 @@ async function replaceVideoFromPath(segment, videoIndex, filePath) {
   const previousState = getSegmentImportState(segment.id);
 
   if (
+    materialImportRunning.value ||
     !filePath ||
     videoIndex < 0 ||
     videoIndex >= previousState.videos.length
@@ -4875,68 +5009,30 @@ async function replaceVideoFromPath(segment, videoIndex, filePath) {
     return;
   }
 
-  const videos = [...previousState.videos];
-  const assetId =
-    videos[videoIndex]?.assetId ||
-    segment.defaultAssets?.[videoIndex]?.id ||
-    '';
-  let replacementVideo;
-
   try {
-    cancelAssetVideoPreprocessTasks(assetId);
-    await waitForActiveAssetVideoPreprocessTasks([assetId]);
-    await flushPendingAssetPropertyUpdates();
-    const previousVideo = videos[videoIndex];
-    const transformValues = getCurrentAssetTransformValues(
-      assetId,
-      previousVideo,
+    const result = await runMaterialImportAssignments(
+      [
+        {
+          segment,
+          slotIndex: videoIndex,
+          video: previousState.videos[videoIndex],
+          filePath,
+        },
+      ],
+      { kind: 'replace' },
     );
-    const processingFileName = getFileNameFromPath(filePath);
-    beginImportProcessing(1);
-    replacementVideo = await createImportedVideoFromPath(
-      filePath,
-      `${segment.id}-replace-${videoIndex}`,
-      assetId,
-      {
-        transformValues,
-        onProgress: (phase, status) =>
-          updateImportProcessing(
-            0,
-            processingFileName,
-            phase,
-            status,
-          ),
-      },
-    );
-    await adaptImportedVideoSpeed(replacementVideo);
+    const completed = result.completed[0];
+    if (completed) {
+      selectVideoForTimeline(completed.importedVideo, segment.name);
+    }
   } catch (error) {
-    failImportProcessing();
     console.error('[import] 素材替换失败', error);
     systemMessage.error(getImportErrorMessage(error, '素材替换失败'));
-    return;
   }
-
-  try {
-    await deleteReplacedProjectAssets([videos[videoIndex]], [replacementVideo]);
-  } catch (error) {
-    systemMessage.error(error?.message || '旧素材清理失败');
-  }
-
-  revokeImportedVideo(videos[videoIndex]);
-  videos[videoIndex] = replacementVideo;
-
-  segmentImportState[segment.id] = {
-    imported: previousState.imported,
-    videos,
-  };
-  refreshInvalidDurationVideoState();
-
-  selectVideoForTimeline(replacementVideo, segment.name);
-  finishImportProcessing();
 }
 
 async function openReplaceFilePicker(segment, videoIndex) {
-  if (activeProjectReadOnly.value) return;
+  if (activeProjectReadOnly.value || materialImportRunning.value) return;
   const [filePath] = await pickVideoPaths(false);
   if (!filePath) return;
 
@@ -5686,7 +5782,12 @@ function scheduleBeautyPreview(values, delay = BEAUTY_PREVIEW_DEBOUNCE_MS) {
 
 async function handleBeautyPreviewRequest(values) {
   if (selectedVideoPropertiesLocked.value) return;
-  if (beautyVideoPreviewLoading.value) return;
+  if (
+    beautyFramePreviewLoading.value ||
+    beautyVideoPreviewLoading.value
+  ) {
+    return;
+  }
   if (!selectedVideoPath.value) {
     systemMessage.error('当前视频没有可用的本地文件路径');
     return;
@@ -5747,6 +5848,7 @@ async function prepareDefaultTemplateAction(action) {
 }
 
 async function handleSidebarVideoPreview() {
+  if (blockWhileMaterialImporting()) return;
   if (
     projectPreviewRunning.value ||
     exportRunning.value ||
@@ -5773,17 +5875,30 @@ async function startSidebarVideoPreview() {
   }
 
   projectPreviewRunning.value = true;
-  let previewGenerationStarted = false;
+  projectPreviewVideoRef.value?.pause?.();
+  projectPreviewSource.value = '';
+  projectPreviewPaused.value = true;
+  projectPreviewCurrentTime.value = 0;
+  projectPreviewDuration.value = 0;
+  projectPreviewProgress.value = 0;
+  projectPreviewStatus.value = '正在检查素材预处理状态...';
+  projectPreviewModalVisible.value = true;
 
   try {
     await processCurrentDirtyAssetVideoBeforeCompose();
-    await ensureAllMaterialVideosPreprocessedWithDialog();
-
-    projectPreviewSource.value = '';
-    projectPreviewProgress.value = 0;
+    const preprocessResult = await ensureAllMaterialVideosPreprocessed(
+      ({ current, total, progress, status }) => {
+        projectPreviewProgress.value = Math.round(
+          Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
+        );
+        projectPreviewStatus.value = `正在预处理素材（${current}/${total}）：${
+          status || '处理中...'
+        }`;
+      },
+    );
+    const hasPreprocessing = preprocessResult.generatedCount > 0;
+    projectPreviewProgress.value = hasPreprocessing ? 10 : 0;
     projectPreviewStatus.value = '正在下载并准备工程音视频...';
-    projectPreviewModalVisible.value = true;
-    previewGenerationStarted = true;
 
     await prepareCurrentProjectMedia();
     projectPreviewStatus.value = '正在生成整片预览...';
@@ -5797,10 +5912,13 @@ async function startSidebarVideoPreview() {
         const payload = event.payload || {};
         if (payload.exportId !== previewId) return;
 
-        projectPreviewProgress.value = Math.max(
+        const composerProgress = Math.max(
           0,
           Math.min(100, Number(payload.progress) || 0),
         );
+        projectPreviewProgress.value = hasPreprocessing
+          ? Math.round(10 + composerProgress * 0.9)
+          : Math.round(composerProgress);
         projectPreviewStatus.value =
           payload.status || projectPreviewStatus.value;
       },
@@ -5823,10 +5941,7 @@ async function startSidebarVideoPreview() {
   } catch (error) {
     const errorMessage =
       error?.message || String(error || '整片预览生成失败');
-    if (previewGenerationStarted) {
-      projectPreviewProgress.value = 0;
-      projectPreviewStatus.value = errorMessage;
-    }
+    projectPreviewStatus.value = errorMessage;
     systemMessage.error(errorMessage);
   } finally {
     projectPreviewRunning.value = false;
@@ -5925,7 +6040,8 @@ async function handleMaterialResetRequest() {
   if (
     materialResetting.value ||
     activeProjectReadOnly.value ||
-    selectedVideoOnlineOnly.value
+    selectedVideoOnlineOnly.value ||
+    materialImportRunning.value
   ) {
     return false;
   }
@@ -6516,7 +6632,7 @@ async function applyProjectSubtitleText(
     errorMessage = '标题更新失败',
   } = {},
 ) {
-  if (activeProjectReadOnly.value) return;
+  if (activeProjectReadOnly.value || materialImportRunning.value) return false;
   const text = String(value || '').trim();
   if (!text) {
     systemMessage.error('请输入内容');
@@ -6550,7 +6666,7 @@ async function applySubtitleChange() {
 }
 
 async function applyCatchWeekTextChange() {
-  if (activeProjectReadOnly.value) return;
+  if (activeProjectReadOnly.value || materialImportRunning.value) return;
   if (!showDrawLotsSubtitleEditor.value) {
     systemMessage.error('当前模板未配置抓周字幕');
     return;
@@ -6609,7 +6725,8 @@ function startTimelineDrag(event) {
   if (
     materialResetting.value ||
     activeProjectReadOnly.value ||
-    selectedVideoOnlineOnly.value
+    selectedVideoOnlineOnly.value ||
+    materialImportRunning.value
   ) {
     return;
   }
@@ -6674,6 +6791,7 @@ function startTimelineDrag(event) {
 
 // 工程库浏览、编辑标题和删除操作。
 function showDraftLibrary() {
+  if (blockWhileMaterialImporting()) return;
   if (draftLibraryVisible.value) return;
 
   resetDraftTitleEdit();
@@ -7004,6 +7122,7 @@ async function activateDraftProjectWorkspace(
 }
 
 async function openDraftProject(projectId) {
+  if (blockWhileMaterialImporting()) return;
   if (!projectId || draftOpeningId.value) return;
   if (!(await saveProjectAudioBeforeLeaving())) return;
 
@@ -7060,6 +7179,7 @@ async function openDraftProject(projectId) {
 }
 
 function showFinishedLibrary() {
+  if (blockWhileMaterialImporting()) return;
   draftLibraryVisible.value = false;
   resetDraftBatchDelete();
   finishedLibraryVisible.value = true;
@@ -7419,6 +7539,7 @@ async function uploadGeneratedProjectCover() {
 async function showExportConfirmation() {
   console.log('[export] export button clicked');
   void unlockExportFinishedSound();
+  if (blockWhileMaterialImporting()) return;
   if (
     exportRunning.value ||
     exportPreparing.value ||
@@ -7671,6 +7792,9 @@ async function startExportProgress() {
   }
 
   exportRunning.value = true;
+  exportState.value = 'progress';
+  resetExportProgress();
+  exportStatus.value = '正在检查素材预处理状态...';
 
   const exportId = `composer-export-${Date.now()}`;
   let unlistenProgress = null;
@@ -7678,7 +7802,19 @@ async function startExportProgress() {
   try {
     console.log('[export] preprocessing materials before compose');
     await ensureActiveProjectLutsReady();
-    await ensureAllMaterialVideosPreprocessedWithDialog();
+    const preprocessResult = await ensureAllMaterialVideosPreprocessed(
+      ({ current, total, progress, status }) => {
+        exportProgress.value = Math.round(
+          Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
+        );
+        exportStatus.value = `正在预处理素材（${current}/${total}）：${
+          status || '处理中...'
+        }`;
+      },
+    );
+    const hasPreprocessing = preprocessResult.generatedCount > 0;
+    exportProgress.value = hasPreprocessing ? 10 : 0;
+    exportStatus.value = '正在准备导出...';
 
     // Preparation can fail (expired URL/network). Do it before recording/deducting export.
     await prepareCurrentProjectMedia();
@@ -7693,19 +7829,19 @@ async function startExportProgress() {
       return;
     }
 
-    exportState.value = 'progress';
-    resetExportProgress();
-
     console.log('[export] listening composer progress:', exportId);
     unlistenProgress = await listen('composer-export-progress', (event) => {
       const payload = event.payload || {};
       if (payload.exportId !== exportId) return;
 
       console.log('[export] progress event:', payload);
-      exportProgress.value = Math.max(
+      const composerProgress = Math.max(
         0,
         Math.min(100, Number(payload.progress) || 0),
       );
+      exportProgress.value = hasPreprocessing
+        ? Math.round(10 + composerProgress * 0.9)
+        : Math.round(composerProgress);
       exportStatus.value = payload.status || exportStatus.value;
     });
 
@@ -7730,7 +7866,7 @@ async function startExportProgress() {
     playExportFinishedSound();
     systemMessage.success('视频导出完成');
   } catch (error) {
-    exportStatus.value = '导出失败';
+    exportStatus.value = error?.message || '导出失败';
     console.error('[export] compose failed:', error);
     systemMessage.error(error?.message || '视频导出失败');
   } finally {
@@ -8522,6 +8658,7 @@ function getActiveTemplateCategoryId() {
 }
 
 function searchTemplatesNow() {
+  if (blockWhileMaterialImporting()) return;
   const activeCategoryId = getActiveTemplateCategoryId();
   currentViewState.value = 'subtopics';
   mainMode.value = 'grid';
@@ -9135,7 +9272,13 @@ async function loadMyProjects() {
 }
 
 function showCreateTemplate() {
+  if (blockWhileMaterialImporting()) return;
   router.push({ name: 'create-template' });
+}
+
+function handleAccountLogout() {
+  if (blockWhileMaterialImporting()) return;
+  emit('logout');
 }
 
 function formatFileSize(value) {
@@ -9377,7 +9520,8 @@ onBeforeUnmount(() => {
               exportRunning ||
               exportPreparing ||
               projectPreviewRunning ||
-              assetVideoPreprocessBusy,
+              assetVideoPreprocessBusy ||
+              materialImportRunning,
           }"
           type="button"
           :disabled="
@@ -9385,7 +9529,8 @@ onBeforeUnmount(() => {
             exportRunning ||
             exportPreparing ||
             projectPreviewRunning ||
-            assetVideoPreprocessBusy
+            assetVideoPreprocessBusy ||
+            materialImportRunning
           "
           @click="handleSidebarVideoPreview"
         >
@@ -9402,7 +9547,8 @@ onBeforeUnmount(() => {
               exportRunning ||
               exportPreparing ||
               projectPreviewRunning ||
-              assetVideoPreprocessBusy,
+              assetVideoPreprocessBusy ||
+              materialImportRunning,
           }"
           type="button"
           :disabled="
@@ -9410,7 +9556,8 @@ onBeforeUnmount(() => {
             exportRunning ||
             exportPreparing ||
             projectPreviewRunning ||
-            assetVideoPreprocessBusy
+            assetVideoPreprocessBusy ||
+            materialImportRunning
           "
           @click="showExportConfirmation"
         >
@@ -9420,7 +9567,7 @@ onBeforeUnmount(() => {
         </button>
         <AccountCenterMenu
           :refresh-key="userInfoRevision"
-          @logout="emit('logout')"
+          @logout="handleAccountLogout"
         />
       </div>
 
@@ -9561,7 +9708,7 @@ onBeforeUnmount(() => {
                 placeholder="输入抓周物品"
                 type="text"
                 :maxlength="drawLotsItemMaxLength || undefined"
-                :disabled="subtitleApplying"
+                :disabled="subtitleApplying || materialImportRunning"
               />
             </div>
             <div class="flex items-start gap-2">
@@ -9577,12 +9724,12 @@ onBeforeUnmount(() => {
                 class="min-h-14 min-w-0 flex-1 resize-y rounded border border-outline-variant/30 bg-surface-container-lowest/50 px-2 py-1.5 text-[10px] leading-4 text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/50 focus:border-electric-blue"
                 placeholder="输入物品寓意，可换行"
                 rows="2"
-                :disabled="subtitleApplying"
+                :disabled="subtitleApplying || materialImportRunning"
               ></textarea>
               <button
                 class="h-7 shrink-0 whitespace-nowrap rounded bg-electric-blue px-1.5 text-[9px] font-bold text-white shadow shadow-electric-blue/20 transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                 type="button"
-                :disabled="subtitleApplying"
+                :disabled="subtitleApplying || materialImportRunning"
                 @click="applyCatchWeekTextChange"
               >
                 {{ subtitleApplying ? '应用中...' : '应用更改' }}
@@ -9786,6 +9933,25 @@ onBeforeUnmount(() => {
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
                           <button
+                            v-if="
+                              isOneClickImportCancelVisible({
+                                kind: 'group',
+                                value: collection,
+                              })
+                            "
+                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors bg-red-500/15 text-red-300 border border-red-400/30 hover:bg-red-500/25"
+                            type="button"
+                            @click="
+                              cancelOneClickImport({
+                                kind: 'group',
+                                value: collection,
+                              })
+                            "
+                          >
+                            取消导入
+                          </button>
+                          <button
+                            v-else
                             class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                             :class="
                               isSegmentGroupFullyImported(collection)
@@ -9793,7 +9959,9 @@ onBeforeUnmount(() => {
                                 : 'bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110'
                             "
                             type="button"
-                            :disabled="activeProjectReadOnly"
+                            :disabled="
+                              activeProjectReadOnly || materialImportRunning
+                            "
                             @click="requestGroupOneClickImport(collection)"
                           >
                             {{ `一键导入 (${collection.count})` }}
@@ -9847,6 +10015,25 @@ onBeforeUnmount(() => {
                             </div>
                           </div>
                           <button
+                            v-if="
+                              isOneClickImportCancelVisible({
+                                kind: 'segment',
+                                value: style,
+                              })
+                            "
+                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 shrink-0 transition-colors bg-red-500/15 text-red-300 border border-red-400/30 hover:bg-red-500/25"
+                            type="button"
+                            @click="
+                              cancelOneClickImport({
+                                kind: 'segment',
+                                value: style,
+                              })
+                            "
+                          >
+                            取消导入
+                          </button>
+                          <button
+                            v-else
                             class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                             :class="
                               isSegmentFullyImported(style)
@@ -9855,7 +10042,9 @@ onBeforeUnmount(() => {
                             "
                             type="button"
                             :disabled="
-                              activeProjectReadOnly || isSpecialMediaAssetUploading(style)
+                              activeProjectReadOnly ||
+                              materialImportRunning ||
+                              isSpecialMediaAssetUploading(style)
                             "
                             :aria-busy="isSpecialMediaAssetUploading(style)"
                             @click="requestOneClickImport(style)"
@@ -9901,8 +10090,19 @@ onBeforeUnmount(() => {
                                 video,
                                 videoIndex,
                               ),
+                              'opacity-45 cursor-not-allowed hover:border-white/5':
+                                isMaterialSlotProcessing(style, videoIndex),
                             }"
-                            @click="selectVideoForTimeline(video, style.name)"
+                            :aria-disabled="
+                              isMaterialSlotProcessing(style, videoIndex)
+                            "
+                            @click="
+                              handleMaterialVideoItemClick(
+                                style,
+                                video,
+                                videoIndex,
+                              )
+                            "
                           >
                             <div class="flex items-center gap-2 min-w-0">
                               <span
@@ -9914,25 +10114,55 @@ onBeforeUnmount(() => {
                               <AppIcon
                                 name="smart_display"
                                 :size="18"
-                                class="text-primary shrink-0"
+                                class="shrink-0"
+                                :class="
+                                  isMaterialSlotProcessing(style, videoIndex)
+                                    ? 'text-on-surface-variant'
+                                    : 'text-primary'
+                                "
                               />
                               <div class="min-w-0">
                                 <div
                                   class="text-[12px] truncate"
                                   :class="
-                                    isProjectImportedVideo(video)
+                                    isMaterialSlotProcessing(style, videoIndex)
+                                      ? 'text-on-surface-variant'
+                                      : isProjectImportedVideo(video)
                                       ? 'text-electric-blue'
                                       : 'text-white'
                                   "
                                 >
-                                  {{ video.name }}
+                                  {{
+                                    getMaterialSlotDisplayName(
+                                      style,
+                                      video,
+                                      videoIndex,
+                                    )
+                                  }}
                                 </div>
                                 <div
                                   class="text-[10px] text-on-surface-variant"
                                 >
-                                  时长：{{
-                                    getVideoRequiredDurationLabel(video)
-                                  }}
+                                  <template
+                                    v-if="
+                                      isMaterialSlotProcessing(
+                                        style,
+                                        videoIndex,
+                                      )
+                                    "
+                                  >
+                                    {{
+                                      getMaterialSlotStatusLabel(
+                                        style,
+                                        videoIndex,
+                                      )
+                                    }}
+                                  </template>
+                                  <template v-else>
+                                    时长：{{
+                                      getVideoRequiredDurationLabel(video)
+                                    }}
+                                  </template>
                                 </div>
                               </div>
                             </div>
@@ -9945,7 +10175,9 @@ onBeforeUnmount(() => {
                                   ? 'bg-white/5 text-on-surface-variant/60 border border-white/10 hover:bg-white/10'
                                   : 'bg-electric-blue/10 text-electric-blue hover:bg-electric-blue/20'
                               "
-                              :disabled="activeProjectReadOnly"
+                              :disabled="
+                                activeProjectReadOnly || materialImportRunning
+                              "
                               @click.stop="
                                 openReplaceFilePicker(style, videoIndex)
                               "
@@ -9979,12 +10211,16 @@ onBeforeUnmount(() => {
                       class="flex-1 min-w-0 h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
                       placeholder="输入副标题内容"
                       type="text"
-                      :disabled="activeProjectReadOnly"
+                      :disabled="activeProjectReadOnly || materialImportRunning"
                     />
                     <button
                       class="h-6 px-1.5 bg-electric-blue text-white rounded text-[9px] font-bold shadow shadow-electric-blue/20 hover:brightness-110 active:scale-95 transition-all shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                       type="button"
-                      :disabled="subtitleApplying || activeProjectReadOnly"
+                      :disabled="
+                        subtitleApplying ||
+                        activeProjectReadOnly ||
+                        materialImportRunning
+                      "
                       @click="applySubtitleChange"
                     >
                       {{ subtitleApplying ? '应用中...' : '应用更改' }}
@@ -10128,7 +10364,9 @@ onBeforeUnmount(() => {
                 :properties-locked="selectedVideoPropertiesLocked"
                 :project-read-only="activeProjectReadOnly"
                 :edit-again-loading="projectCopying"
-                :material-reset-loading="materialResetting"
+                :material-reset-loading="
+                  materialResetting || materialImportRunning
+                "
                 :online-source="selectedVideoOnlineOnly"
                 :interview-source="selectedVideoIsInterview"
                 :interview-mode="selectedInterviewAvatarState.mode"
@@ -10160,12 +10398,14 @@ onBeforeUnmount(() => {
                       'is-disabled':
                         activeProjectReadOnly ||
                         selectedVideoOnlineOnly ||
-                        materialResetting,
+                        materialResetting ||
+                        materialImportRunning,
                     }"
                     :aria-disabled="
                       activeProjectReadOnly ||
                       selectedVideoOnlineOnly ||
-                      materialResetting
+                      materialResetting ||
+                      materialImportRunning
                     "
                   >
                     <div class="track-title flex items-center gap-2">
@@ -11097,70 +11337,6 @@ onBeforeUnmount(() => {
                     {{ newbornBeautyConfirming ? '正在应用' : '确认' }}
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          <div
-            class="fixed inset-0 z-[430] flex items-center justify-center"
-            :class="{ hidden: !importProcessingVisible }"
-          >
-            <div class="absolute inset-0 bg-black/65 backdrop-blur-2xl"></div>
-            <div
-              class="relative w-full max-w-sm bg-surface-container-highest rounded-2xl p-8 border border-white/10 shadow-2xl modal-pop-in"
-            >
-              <div class="flex flex-col items-center text-center space-y-6">
-                <div
-                  class="w-16 h-16 bg-electric-blue/10 rounded-full flex items-center justify-center"
-                >
-                  <AppIcon
-                    name="movie_edit"
-                    :size="30"
-                    class="text-electric-blue"
-                  />
-                </div>
-                <div
-                  class="circular-progress"
-                  :style="{ '--progress': `${importProcessingProgress}%` }"
-                >
-                  <div
-                    class="absolute inset-0 flex items-center justify-center"
-                  >
-                    <span class="text-2xl font-black text-electric-blue">
-                      {{ Math.round(importProcessingProgress) }}%
-                    </span>
-                  </div>
-                </div>
-                <div class="w-full min-w-0">
-                  <h3 class="text-xl font-black text-white mb-2">
-                    正在处理导入视频
-                  </h3>
-                  <p class="text-on-surface-variant text-sm">
-                    {{ importProcessingStatus }}
-                  </p>
-                  <p
-                    v-if="importProcessingFileName"
-                    class="mt-2 truncate text-xs text-on-surface-variant/70"
-                    :title="importProcessingFileName"
-                  >
-                    {{ importProcessingFileName }}
-                  </p>
-                  <p class="mt-3 text-xs tabular-nums text-electric-blue/90">
-                    第 {{ importProcessingCurrent }} 个，共
-                    {{ importProcessingTotal }} 个
-                  </p>
-                </div>
-                <div
-                  class="h-1.5 w-full overflow-hidden rounded-full bg-white/5"
-                >
-                  <div
-                    class="h-full bg-electric-blue transition-all duration-300 shadow-[0_0_12px_rgba(74,142,255,0.8)]"
-                    :style="{ width: `${importProcessingProgress}%` }"
-                  ></div>
-                </div>
-                <p class="text-[11px] leading-5 text-on-surface-variant/60">
-                  处理完成前请勿关闭应用
-                </p>
               </div>
             </div>
           </div>
