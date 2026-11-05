@@ -1334,16 +1334,13 @@ defineExpose({
         <div class="properties-titlebar">
           <span>属性</span>
           <button
+            v-if="!projectReadOnly && !propertiesLocked"
             class="material-reset-button"
             type="button"
-            :disabled="materialResetLoading || projectReadOnly || onlineSource"
-            @click="
-              !projectReadOnly &&
-              !onlineSource &&
-              (materialResetConfirmVisible = true)
-            "
+            :disabled="!isReady || previewLoading || applyLoading"
+            @click="emit('restore-request')"
           >
-            {{ materialResetLoading ? '编辑中…' : '编辑' }}
+            一键还原
           </button>
         </div>
         <div class="properties-content">
@@ -1787,11 +1784,21 @@ defineExpose({
             </div>
           </section>
         </div>
-        <div
-          v-if="projectReadOnly"
-          class="properties-footer properties-footer-single"
-        >
+        <div class="properties-footer">
           <button
+            class="property-footer-button"
+            type="button"
+            :disabled="materialResetLoading || projectReadOnly || onlineSource"
+            @click="
+              !projectReadOnly &&
+              !onlineSource &&
+              (materialResetConfirmVisible = true)
+            "
+          >
+            {{ materialResetLoading ? '编辑中…' : '编辑' }}
+          </button>
+          <button
+            v-if="projectReadOnly"
             class="property-footer-button property-footer-button-primary"
             type="button"
             :disabled="editAgainLoading"
@@ -1799,17 +1806,8 @@ defineExpose({
           >
             {{ editAgainLoading ? '处理中…' : '再次编辑' }}
           </button>
-        </div>
-        <div v-else-if="!propertiesLocked" class="properties-footer">
           <button
-            class="property-footer-button"
-            type="button"
-            :disabled="!isReady || previewLoading || applyLoading"
-            @click="emit('restore-request')"
-          >
-            一键还原
-          </button>
-          <button
+            v-else-if="!propertiesLocked"
             class="property-footer-button property-footer-button-primary"
             type="button"
             :disabled="!isReady || previewLoading || applyLoading"

@@ -11077,7 +11077,7 @@ onBeforeUnmount(() => {
                     type="checkbox"
                     :disabled="newbornBeautyConfirming"
                   />
-                  <span>是否对所有素材应用一键美颜参数</span>
+                  <span>对所有素材应用一键美颜参数</span>
                 </label>
                 <div class="grid grid-cols-2 gap-3 w-full">
                   <button
