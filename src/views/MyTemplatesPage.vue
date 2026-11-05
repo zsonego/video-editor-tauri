@@ -87,7 +87,7 @@ function handleAccountLogout() {
 }
 
 function formatDuration(durationMs) {
-  const totalSeconds = Math.max(0, Math.round(Number(durationMs) || 0) / 1000);
+  const totalSeconds = Math.max(0, Math.ceil((Number(durationMs) || 0) / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
@@ -311,8 +311,13 @@ onMounted(() => {
             @keydown.space.prevent.self="editTemplate(template)"
           >
             <div class="template-preview">
+              <img
+                v-if="previewUrl(template.coverPath)"
+                :src="previewUrl(template.coverPath)"
+                alt=""
+              />
               <video
-                v-if="previewUrl(template.previewPath)"
+                v-else-if="previewUrl(template.previewPath)"
                 :src="previewUrl(template.previewPath)"
                 muted
                 playsinline
@@ -507,10 +512,12 @@ onMounted(() => {
   background: #20201e;
 }
 
-.template-preview video {
+.template-preview video,
+.template-preview img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .template-preview-empty {

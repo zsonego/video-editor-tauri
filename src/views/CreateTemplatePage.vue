@@ -3277,7 +3277,10 @@ async function generateAndSaveTemplate({ publishedConfirmed = false } = {}) {
     templateDraftGenerationModal.value = false;
     showToast(isNewTemplate ? '模板、视频和封面已生成' : '模板、视频和封面已更新');
   } catch (error) {
-    const message = error?.message || '模板生成失败。';
+    const message =
+      typeof error === 'string'
+        ? error
+        : error?.message || '模板生成失败。';
     if (templateDraftGenerationModal.value) {
       templatePreviewStatus.value = '模板生成失败';
       templatePreviewError.value = message;

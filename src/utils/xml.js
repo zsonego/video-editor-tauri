@@ -170,10 +170,13 @@ export function buildXml(model, options = {}) {
     }
 
     clip.areas.forEach((area) => {
-      const areaX = n(area.x);
-      const areaY = n(area.y);
+      // 服务端要求 destination.position 的 x/y 为整数。
+      const areaX = Math.round(n(area.x));
+      const areaY = Math.round(n(area.y));
       const areaWidth = n(area.width, layout.width);
       const areaHeight = n(area.height, layout.height);
+      const destinationWidth = Math.round(areaWidth);
+      const destinationHeight = Math.round(areaHeight);
       const propertyPositionX = areaX + areaWidth / 2;
       const propertyPositionY = areaY + areaHeight / 2;
       const propertyScale = Math.max(
@@ -227,8 +230,8 @@ export function buildXml(model, options = {}) {
         '                    </property>',
         '                    <destination>',
         `                        <position x="${attr(areaX)}" y="${attr(areaY)}" />`,
-        `                        <width>${areaWidth}</width>`,
-        `                        <height>${areaHeight}</height>`,
+        `                        <width>${destinationWidth}</width>`,
+        `                        <height>${destinationHeight}</height>`,
         '                    </destination>',
         '                </area>',
       );

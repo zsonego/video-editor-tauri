@@ -1,14 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createTemplateDraft } from './template';
 import { request } from './request';
-import baiduSdkUrl from '../assets/vendor/baidubce-sdk.bundle.min.js?url';
 
 const CHUNK_SIZE = 20 * 1024 * 1024;
+const UPLOAD_CONCURRENCY = 4;
 const MAX_PART_RETRIES = 3;
 const STATUS_POLL_INTERVAL_MS = 3000;
-const STATUS_POLL_LIMIT = 200;
-
-let sdkLoadPromise;
+const STATUS_POLL_LIMIT = 1200;
 
 function responseData(response, action) {
   if (!response || Number(response.code) !== 0) {
@@ -58,27 +56,6 @@ async function retryPart(action, type, partNumber) {
   throw new Error(`${type} 第 ${partNumber} 片上传失败：${error?.message || error}`);
 }
 
-async function loadBaiduSdk() {
-  if (window.baidubce?.sdk?.BosClient) return window.baidubce.sdk;
-  if (!sdkLoadPromise) {
-    sdkLoadPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = baiduSdkUrl;
-      script.onload = () => {
-        const sdk = window.baidubce?.sdk;
-        if (sdk?.BosClient) resolve(sdk);
-        else reject(new Error('百度 BCE SDK 已加载，但未找到 BosClient'));
-      };
-      script.onerror = () => reject(new Error('百度 BCE SDK 加载失败'));
-      document.head.appendChild(script);
-    }).catch((error) => {
-      sdkLoadPromise = null;
-      throw error;
-    });
-  }
-  return sdkLoadPromise;
-}
-
 async function uploadFileParts({
   localTemplateKey,
   type,
@@ -86,58 +63,30 @@ async function uploadFileParts({
   totalChunks,
   scene,
   uploadId,
-  directUpload,
   onProgress,
 }) {
-  const direct = type === 'assets';
-  let client;
-  if (direct) {
-    if (!directUpload?.uploadId || !directUpload?.bucket || !directUpload?.objectKey ||
-        !directUpload?.endpoint || !directUpload?.accessKeyId ||
-        !directUpload?.secretAccessKey || !directUpload?.sessionToken) {
-      throw new Error('素材包初始化成功，但百度直传凭证不完整');
-    }
-    const sdk = await loadBaiduSdk();
-    client = new sdk.BosClient({
-      endpoint: directUpload.endpoint,
-      credentials: {
-        ak: directUpload.accessKeyId,
-        sk: directUpload.secretAccessKey,
-      },
-      sessionToken: directUpload.sessionToken,
-    });
-  }
-
   let nextIndex = 0;
   let completed = 0;
   let stopped = false;
-  const workers = Array.from({ length: Math.min(direct ? 4 : 1, totalChunks) }, async () => {
-    while (!stopped && nextIndex < totalChunks) {
-      const index = nextIndex;
-      nextIndex += 1;
-      try {
-        await retryPart(async () => {
-          const bytes = await invoke('read_custom_template_upload_chunk', {
-            localTemplateKey,
-            fileType: type,
-            chunkIndex: index,
-            chunkSize: CHUNK_SIZE,
-          });
-          const blob = new Blob([bytes], { type: 'application/octet-stream' });
-          if (!blob.size || blob.size > CHUNK_SIZE ||
-              blob.size !== Math.min(CHUNK_SIZE, fileSize - index * CHUNK_SIZE)) {
-            throw new Error('读取到的上传分片大小不正确');
-          }
-          if (direct) {
-            await client.uploadPartFromBlob(
-              directUpload.bucket,
-              directUpload.objectKey,
-              directUpload.uploadId,
-              index + 1,
-              blob.size,
-              blob,
-            );
-          } else {
+  const workers = Array.from(
+    { length: Math.min(UPLOAD_CONCURRENCY, totalChunks) },
+    async () => {
+      while (!stopped && nextIndex < totalChunks) {
+        const index = nextIndex;
+        nextIndex += 1;
+        try {
+          await retryPart(async () => {
+            const bytes = await invoke('read_custom_template_upload_chunk', {
+              localTemplateKey,
+              fileType: type,
+              chunkIndex: index,
+              chunkSize: CHUNK_SIZE,
+            });
+            const blob = new Blob([bytes], { type: 'application/octet-stream' });
+            if (!blob.size || blob.size > CHUNK_SIZE ||
+                blob.size !== Math.min(CHUNK_SIZE, fileSize - index * CHUNK_SIZE)) {
+              throw new Error('读取到的上传分片大小不正确');
+            }
             const form = new FormData();
             form.append('uploadId', uploadId);
             form.append('chunkIndex', String(index));
@@ -152,16 +101,16 @@ async function uploadFileParts({
               }),
               `${type} 分片上传`,
             );
-          }
-        }, type, index + 1);
-      } catch (error) {
-        stopped = true;
-        throw error;
+          }, type, index + 1);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
+        completed += 1;
+        onProgress(completed / totalChunks);
       }
-      completed += 1;
-      onProgress(completed / totalChunks);
-    }
-  });
+    },
+  );
   const results = await Promise.allSettled(workers);
   const failed = results.find((result) => result.status === 'rejected');
   if (failed) throw failed.reason;
@@ -227,7 +176,6 @@ async function uploadOneFile({
     totalChunks,
     scene,
     uploadId,
-    directUpload: init.directUpload,
     onProgress,
   });
 
@@ -247,6 +195,7 @@ async function uploadOneFile({
     `${fileName} 合并`,
   );
   await waitForReady(uploadId, scene, type, onStatus);
+  return uploadId;
 }
 
 export async function submitLocalTemplate(template, onUpdate) {
@@ -278,12 +227,13 @@ export async function submitLocalTemplate(template, onUpdate) {
     { type: 'cover', fileName: 'cover.png', fileSize: files.coverSize, start: 30, end: 45 },
     { type: 'assets', fileName: 'assets.zip', fileSize: files.assetsSize, start: 45, end: 95 },
   ];
+  const uploadedUploadIds = [];
   for (const task of tasks) {
     onUpdate({
       stage: `正在上传 ${task.fileName}...`,
       progress: task.start,
     });
-    await uploadOneFile({
+    const uploadId = await uploadOneFile({
       localTemplateKey,
       templateId: backendTemplateId,
       scene,
@@ -293,10 +243,27 @@ export async function submitLocalTemplate(template, onUpdate) {
         progress: Math.round(task.start + (task.end - task.start - 2) * fraction),
       }),
       onStatus: (status) => onUpdate({
-        stage: `${task.fileName}：${status === 'VALIDATING' ? '正在校验' : status === 'READY' ? '上传完成' : status}`,
+        stage: `${task.fileName}：${
+          status === 'VALIDATING'
+            ? (task.type === 'assets' ? '服务端正在解压并上传素材' : '正在校验')
+            : status === 'READY' ? '上传完成' : status
+        }`,
         progress: task.end,
       }),
     });
+    if (uploadId) uploadedUploadIds.push(uploadId);
+  }
+
+  if (scene === 'edit' && uploadedUploadIds.length) {
+    onUpdate({ stage: '正在提交模板文件...', progress: 96 });
+    responseData(
+      await request(queryPath('/aicut/file/chunk/commit', {
+        scene: 'edit',
+        templateId: String(backendTemplateId),
+        uploadIds: uploadedUploadIds.join(','),
+      }), { timeout: 120000 }),
+      '提交模板文件',
+    );
   }
 
   onUpdate({ stage: '正在提交正式模板...', progress: 97 });

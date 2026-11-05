@@ -815,6 +815,7 @@ struct CustomTemplateSummary {
     duration_ms: u64,
     resolution: String,
     preview_path: String,
+    cover_path: String,
     updated_at: String,
 }
 
@@ -6878,7 +6879,15 @@ fn save_custom_template_xml(
 
     let temp_dir = custom_storage.pr_temp;
     if temp_dir.exists() {
-        fs::remove_dir_all(&temp_dir).map_err(|error| format!("PR 临时素材清理失败：{error}"))?;
+        // The imported PR project may still be referenced by the editor preview
+        // (top.mov etc.) and Windows refuses to delete files that are in use.
+        // Temp cleanup is best-effort housekeeping and must not fail saving.
+        if let Err(error) = fs::remove_dir_all(&temp_dir) {
+            app_log_info(format!(
+                "[template] skipped PR temp cleanup ({}): {error}",
+                temp_dir.display()
+            ));
+        }
     }
     fs::create_dir_all(&temp_dir).map_err(|error| format!("PR 临时目录重建失败：{error}"))?;
 
@@ -7062,6 +7071,12 @@ fn list_custom_templates() -> Result<Vec<CustomTemplateSummary>, String> {
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
+        let cover_file_path = template_dir.join("cover.png");
+        let cover_path = if cover_file_path.is_file() {
+            path_to_xml_filepath(cover_file_path)
+        } else {
+            String::new()
+        };
         let editor_state = custom_template_editor_state(&template_dir);
         let upload_state = read_custom_template_upload_state(&template_dir).unwrap_or_default();
 
@@ -7074,6 +7089,7 @@ fn list_custom_templates() -> Result<Vec<CustomTemplateSummary>, String> {
             duration_ms,
             resolution,
             preview_path,
+            cover_path,
             updated_at: format_timestamp(updated_ms),
         });
     }
@@ -8358,6 +8374,51 @@ fn write_custom_template_upload_state(
     fs::rename(&staging_path, &state_path).map_err(|error| format!("更新上传状态失败：{error}"))
 }
 
+/// 内层素材包 assets.zip：top.mov、可选的 bottom.mp4，以及模板预览视频 template.mp4。
+fn build_inner_assets_zip(template_dir: &Path, assets_dir: &Path) -> Result<PathBuf, String> {
+    let inner_path = template_dir.join(".inner-assets.zip.tmp");
+    if inner_path.exists() {
+        fs::remove_file(&inner_path)
+            .map_err(|error| format!("清理旧内层素材包失败：{error}"))?;
+    }
+    if !assets_dir.join("template.mp4").is_file() {
+        return Err("模板视频 template.mp4 不存在，请先生成模板".to_string());
+    }
+
+    let file = fs::File::create(&inner_path)
+        .map_err(|error| format!("创建内层素材包失败：{error}"))?;
+    let mut writer = zip::ZipWriter::new(file);
+    let result = (|| {
+        for name in ["template.mp4", "top.mov", "bottom.mp4"] {
+            let path = assets_dir.join(name);
+            if !path.is_file() {
+                continue;
+            }
+            writer
+                .start_file(
+                    name,
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Stored),
+                )
+                .map_err(|error| format!("写入内层素材包失败：{error}"))?;
+            let mut source = fs::File::open(&path)
+                .map_err(|error| format!("读取模板素材失败（{}）：{error}", path.display()))?;
+            io::copy(&mut source, &mut writer)
+                .map_err(|error| format!("压缩模板素材失败（{}）：{error}", path.display()))?;
+        }
+        writer
+            .finish()
+            .map_err(|error| format!("完成内层素材包失败：{error}"))?;
+        Ok::<(), String>(())
+    })();
+
+    if let Err(error) = result {
+        let _ = fs::remove_file(&inner_path);
+        return Err(error);
+    }
+    Ok(inner_path)
+}
+
 fn add_custom_template_assets_to_zip(
     writer: &mut zip::ZipWriter<fs::File>,
     assets_dir: &Path,
@@ -8376,16 +8437,21 @@ fn add_custom_template_assets_to_zip(
             let relative = path
                 .strip_prefix(assets_dir)
                 .map_err(|error| error.to_string())?;
-            if relative == Path::new("cover.png") {
-                continue;
-            }
             let file_name = relative
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            if file_name == "tmptop.mov"
-                || (file_name.starts_with("top-segment-") && file_name.ends_with(".mov"))
+            // 内层 assets.zip 里的内容不再平铺；cover/tmptop/top-segment 也不上传。
+            if matches!(
+                file_name.as_str(),
+                "cover.png"
+                    | "tmptop.mov"
+                    | "template.mp4"
+                    | "top.mov"
+                    | "bottom.mp4"
+                    | "assets.zip"
+            ) || (file_name.starts_with("top-segment-") && file_name.ends_with(".mov"))
             {
                 continue;
             }
@@ -8404,6 +8470,120 @@ fn add_custom_template_assets_to_zip(
         }
     }
     Ok(())
+}
+
+fn round_position_tag_numbers(tag: &str) -> String {
+    let bytes = tag.as_bytes();
+    let mut output = String::with_capacity(tag.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let is_axis_attribute = matches!(bytes[index], b'x' | b'y')
+            && index > 0
+            && bytes[index - 1].is_ascii_whitespace();
+        if !is_axis_attribute {
+            output.push(bytes[index] as char);
+            index += 1;
+            continue;
+        }
+
+        let attribute_name = bytes[index];
+        let mut cursor = index + 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if bytes.get(cursor) != Some(&b'=') {
+            output.push(attribute_name as char);
+            index += 1;
+            continue;
+        }
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let Some(&quote) = bytes.get(cursor) else {
+            output.push_str(&tag[index..]);
+            break;
+        };
+        if quote != b'"' && quote != b'\'' {
+            output.push(attribute_name as char);
+            index += 1;
+            continue;
+        }
+        cursor += 1;
+        let value_start = cursor;
+        while cursor < bytes.len() && bytes[cursor] != quote {
+            cursor += 1;
+        }
+        let value = &tag[value_start..cursor];
+        match value.trim().parse::<f64>() {
+            Ok(number) if number.is_finite() => {
+                output.push(attribute_name as char);
+                output.push_str(&tag[index + 1..value_start]);
+                output.push_str(&format!("{}", number.round() as i64));
+                index = cursor;
+            }
+            _ => {
+                output.push_str(&tag[index..cursor]);
+                index = cursor;
+            }
+        }
+    }
+    output
+}
+
+fn round_element_integer_text(block: &str, element: &str) -> String {
+    let open_tag = format!("<{element}>");
+    let close_tag = format!("</{element}>");
+    let mut output = String::with_capacity(block.len());
+    let mut cursor = 0;
+    while let Some(relative_start) = block[cursor..].find(&open_tag) {
+        let start = cursor + relative_start;
+        let value_start = start + open_tag.len();
+        let Some(relative_end) = block[value_start..].find(&close_tag) else {
+            break;
+        };
+        let value_end = value_start + relative_end;
+        output.push_str(&block[cursor..value_start]);
+        let value = block[value_start..value_end].trim();
+        match value.parse::<f64>() {
+            Ok(number) if number.is_finite() => {
+                output.push_str(&format!("{}", number.round() as i64));
+            }
+            _ => output.push_str(&block[value_start..value_end]),
+        }
+        output.push_str(&close_tag);
+        cursor = value_end + close_tag.len();
+    }
+    output.push_str(&block[cursor..]);
+    output
+}
+
+fn normalize_destination_positions(xml: &str) -> String {
+    let mut output = String::with_capacity(xml.len());
+    let mut cursor = 0;
+    while let Some(relative_start) = xml[cursor..].find("<destination") {
+        let start = cursor + relative_start;
+        output.push_str(&xml[cursor..start]);
+        let Some(relative_end) = xml[start..].find("</destination>") else {
+            output.push_str(&xml[start..]);
+            return output;
+        };
+        let end = start + relative_end + "</destination>".len();
+        let mut block = xml[start..end].to_string();
+        if let Some(tag_start) = block.find("<position") {
+            if let Some(tag_offset) = block[tag_start..].find('>') {
+                let tag_end = tag_start + tag_offset + 1;
+                let tag = block[tag_start..tag_end].to_string();
+                block.replace_range(tag_start..tag_end, &round_position_tag_numbers(&tag));
+            }
+        }
+        block = round_element_integer_text(&block, "width");
+        block = round_element_integer_text(&block, "height");
+        output.push_str(&block);
+        cursor = end;
+    }
+    output.push_str(&xml[cursor..]);
+    output
 }
 
 fn build_custom_template_upload_xml(template_xml: &str) -> Result<String, String> {
@@ -8476,7 +8656,7 @@ fn build_custom_template_upload_xml(template_xml: &str) -> Result<String, String
         search_start = close_end;
     }
     output.push_str(&template_xml[cursor..]);
-    Ok(output)
+    Ok(normalize_destination_positions(&output))
 }
 
 #[tauri::command]
@@ -8506,12 +8686,25 @@ async fn prepare_custom_template_upload(
         fs::write(&upload_xml_path, upload_xml.as_bytes())
             .map_err(|error| format!("保存上传专用模板 XML 失败：{error}"))?;
 
+        let inner_zip = build_inner_assets_zip(&template_dir, &assets_dir)?;
         let staging_zip = template_dir.join(".assets.zip.tmp");
         let assets_zip = template_dir.join("assets.zip");
         let result = (|| {
             let file = fs::File::create(&staging_zip)
                 .map_err(|error| format!("创建素材压缩包失败：{error}"))?;
             let mut writer = zip::ZipWriter::new(file);
+            // 外层包结构：assets.zip（内层）+ 其他素材平铺。
+            writer
+                .start_file(
+                    "assets.zip",
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Stored),
+                )
+                .map_err(|error| format!("写入内层素材包失败：{error}"))?;
+            let mut inner = fs::File::open(&inner_zip)
+                .map_err(|error| format!("读取内层素材包失败：{error}"))?;
+            io::copy(&mut inner, &mut writer)
+                .map_err(|error| format!("压缩内层素材包失败：{error}"))?;
             add_custom_template_assets_to_zip(&mut writer, &assets_dir, &assets_dir)?;
             writer
                 .finish()
@@ -8524,6 +8717,7 @@ async fn prepare_custom_template_upload(
                 .map_err(|error| format!("保存素材压缩包失败：{error}"))?;
             Ok::<(), String>(())
         })();
+        let _ = fs::remove_file(&inner_zip);
         if result.is_err() {
             let _ = fs::remove_file(&staging_zip);
         }
@@ -9617,6 +9811,21 @@ pub fn run() {
                 eprintln!("[app] failed to ensure aicut dirs: {error}");
             }
             app_log_info("[app] setup start");
+            if let Ok(storage) = ensure_custom_storage_dirs() {
+                // PR exports are staging data. Anything left from a previous
+                // session is stale and its open handles are gone after restart.
+                if storage.pr_temp.exists() {
+                    match fs::remove_dir_all(&storage.pr_temp)
+                        .and_then(|_| fs::create_dir_all(&storage.pr_temp))
+                    {
+                        Ok(()) => app_log_info("[app] cleared stale PR temp directory"),
+                        Err(error) => app_log_info(format!(
+                            "[app] skipped stale PR temp cleanup ({}): {error}",
+                            storage.pr_temp.display()
+                        )),
+                    }
+                }
+            }
             let composer = ComposerRuntime::initialize();
             app.manage(Arc::new(Mutex::new(composer)));
             app_log_info("[app] composer state managed");
@@ -10976,22 +11185,50 @@ mod tests {
         fs::write(assets_dir.join("top-segment-001.mov"), b"top slice").expect("write top segment");
         fs::write(assets_dir.join("top-segment-002.MOV"), b"top slice")
             .expect("write uppercase top segment");
+        let inner_zip =
+            build_inner_assets_zip(&test_dir, &assets_dir).expect("build inner assets zip");
         let zip_path = test_dir.join("assets.zip");
         let mut writer = zip::ZipWriter::new(fs::File::create(&zip_path).expect("create zip"));
+        writer
+            .start_file(
+                "assets.zip",
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored),
+            )
+            .expect("write inner assets entry");
+        let mut inner_source = fs::File::open(&inner_zip).expect("open inner assets zip");
+        io::copy(&mut inner_source, &mut writer).expect("copy inner assets zip");
         add_custom_template_assets_to_zip(&mut writer, &assets_dir, &assets_dir)
             .expect("add assets to zip");
         writer.finish().expect("finish zip");
+        let _ = fs::remove_file(&inner_zip);
 
         let mut archive =
             zip::ZipArchive::new(fs::File::open(&zip_path).expect("open zip")).expect("read zip");
-        assert_eq!(archive.len(), 2);
-        assert!(archive.by_name("template.mp4").is_ok());
-        assert!(archive.by_name("top.mov").is_ok());
-        assert!(archive.by_name("assets/template.mp4").is_err());
+        assert_eq!(archive.len(), 1);
+        assert!(archive.by_name("assets.zip").is_ok());
+        assert!(archive.by_name("template.mp4").is_err());
+        assert!(archive.by_name("top.mov").is_err());
         assert!(archive.by_name("cover.png").is_err());
         assert!(archive.by_name("tmptop.mov").is_err());
         assert!(archive.by_name("top-segment-001.mov").is_err());
         assert!(archive.by_name("top-segment-002.MOV").is_err());
+
+        let mut inner_entry = archive.by_name("assets.zip").expect("inner assets zip");
+        let mut inner_bytes = Vec::new();
+        inner_entry
+            .read_to_end(&mut inner_bytes)
+            .expect("read inner assets zip");
+        drop(inner_entry);
+        let inner_zip_path = test_dir.join("inner-check.zip");
+        fs::write(&inner_zip_path, inner_bytes).expect("write inner zip");
+        let mut inner_archive =
+            zip::ZipArchive::new(fs::File::open(&inner_zip_path).expect("open inner zip"))
+                .expect("read inner zip");
+        assert_eq!(inner_archive.len(), 2);
+        assert!(inner_archive.by_name("template.mp4").is_ok());
+        assert!(inner_archive.by_name("top.mov").is_ok());
+        assert!(inner_archive.by_name("bottom.mp4").is_err());
 
         fs::remove_dir_all(test_dir).expect("remove upload test directory");
     }
