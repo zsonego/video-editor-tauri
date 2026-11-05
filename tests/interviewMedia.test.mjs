@@ -5,7 +5,12 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { computed, reactive, ref } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
-import { buildInterviewMediaPatch, getInterviewNarrationClips, hasSpecialMediaAsset } from '../src/utils/interviewMedia.js';
+import {
+  buildInterviewMediaPatch,
+  getInterviewNarrationClips,
+  hasMissingSpecialMediaAssetVideo,
+  hasSpecialMediaAsset,
+} from '../src/utils/interviewMedia.js';
 import { parseProjectAudioTracks } from '../src/utils/projectAudio.js';
 import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
 
@@ -34,6 +39,25 @@ const localXml = filledXml.replace('https://media.example.test/v1.mp4?a=1&amp;b=
   .replace('https://media.example.test/v2.mp4', '/project/666/media/v2.mp4')
   .replace('https://media.example.test/a1.wav?a=1&amp;b=2', '/project/666/media/a1.wav')
   .replace('https://media.example.test/a2.wav', '/project/666/media/a2.wav');
+
+test('special media assets block preview and export until every video filepath is filled', () => {
+  assert.equal(hasMissingSpecialMediaAssetVideo(xml, DOMParser), true);
+  assert.equal(hasMissingSpecialMediaAssetVideo(filledXml, DOMParser), false);
+  assert.equal(
+    hasMissingSpecialMediaAssetVideo(
+      '<template><media-asset><default-asset><asset filepath="" /></default-asset></media-asset></template>',
+      DOMParser,
+    ),
+    false,
+  );
+  assert.equal(
+    hasMissingSpecialMediaAssetVideo(
+      '<template><media-asset special="true"><default-asset /></media-asset></template>',
+      DOMParser,
+    ),
+    true,
+  );
+});
 
 test('completed sub_segments map to XML asset IDs in the selected special group, not candidate videos', () => {
   const patch = buildInterviewMediaPatch(xml, 'same', response, DOMParser);

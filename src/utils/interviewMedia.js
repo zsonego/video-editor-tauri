@@ -11,6 +11,22 @@ export function hasSpecialMediaAsset(xmlContent, Parser = globalThis.DOMParser) 
     .some((node) => isTrue(node.getAttribute('special')));
 }
 
+export function hasMissingSpecialMediaAssetVideo(xmlContent, Parser = globalThis.DOMParser) {
+  if (!xmlContent) return false;
+  const xml = new Parser().parseFromString(xmlContent, 'text/xml');
+  if (xml.querySelector('parsererror')) return false;
+
+  return Array.from(xml.getElementsByTagName('media-asset'))
+    .filter((node) => isTrue(node.getAttribute('special')))
+    .some((node) => {
+      const assets = children(node, 'default-asset')
+        .flatMap((defaultAsset) => children(defaultAsset, 'asset'));
+      return assets.length === 0 || assets.some(
+        (asset) => !String(asset.getAttribute('filepath') || '').trim(),
+      );
+    });
+}
+
 // Match the response against the XML that was submitted. The native writer rechecks
 // these identities against the latest project copy before making any changes.
 export function buildInterviewMediaPatch(xmlContent, mediaAssetId, response, Parser = globalThis.DOMParser) {

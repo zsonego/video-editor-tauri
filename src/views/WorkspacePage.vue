@@ -75,6 +75,7 @@ import { renameCachedProjectTemplate } from '../utils/projectTitle';
 import {
   buildInterviewMediaPatch,
   getInterviewNarrationClips,
+  hasMissingSpecialMediaAssetVideo,
   hasSpecialMediaAsset,
 } from '../utils/interviewMedia';
 import {
@@ -2982,70 +2983,6 @@ function getDirectChildElements(parent, tagName) {
   );
 }
 
-function normalizeTemplateCropParams(x, y, width, height) {
-  const rawValues = [x, y, width, height];
-  if (
-    rawValues.some(
-      (value) => value === null || String(value).trim() === '',
-    )
-  ) {
-    return null;
-  }
-  const values = rawValues.map((value) => Number(value));
-  if (values.some((value) => !Number.isFinite(value))) return null;
-
-  return {
-    cropX: values[0],
-    cropY: values[1],
-    cropWidth: values[2],
-    cropHeight: values[3],
-  };
-}
-
-function parseTemplateAssetCrop(xmlContent, assetId) {
-  const normalizedAssetId = String(assetId || '').trim();
-  if (!xmlContent || !normalizedAssetId) return null;
-
-  const xml = new DOMParser().parseFromString(xmlContent, 'text/xml');
-  if (!xml.querySelector('parsererror')) {
-    const area = Array.from(xml.querySelectorAll('area')).find(
-      (candidate) =>
-        candidate.getAttribute('asset-id') === normalizedAssetId,
-    );
-    const crop = area ? getDirectChildElements(area, 'crop')[0] : null;
-    if (!crop) return null;
-
-    return normalizeTemplateCropParams(
-      crop.getAttribute('x'),
-      crop.getAttribute('y'),
-      crop.getAttribute('width'),
-      crop.getAttribute('height'),
-    );
-  }
-
-  const areaMatches = Array.from(
-    xmlContent.matchAll(/<area\b([^>]*)>([\s\S]*?)<\/area>/gi),
-  );
-  const areaMatch = areaMatches.find(
-    (match) =>
-      getAttributeValue(match[1] || '', 'asset-id') === normalizedAssetId,
-  );
-  const cropMatch = areaMatch?.[2]?.match(/<crop\b([^>]*)\/?\s*>/i);
-  if (!cropMatch) return null;
-
-  const attributes = cropMatch[1] || '';
-  return normalizeTemplateCropParams(
-    getAttributeValue(attributes, 'x'),
-    getAttributeValue(attributes, 'y'),
-    getAttributeValue(attributes, 'width'),
-    getAttributeValue(attributes, 'height'),
-  );
-}
-
-function buildAssetCropParams(assetId) {
-  return parseTemplateAssetCrop(getActiveTemplateXmlContent(), assetId) || {};
-}
-
 function parseTemplateAssetProperties(xmlContent, assetId) {
   const normalizedAssetId = String(assetId || '').trim();
   if (!xmlContent || !normalizedAssetId) return null;
@@ -5210,7 +5147,7 @@ function clampBeautyUnit(value) {
   return Math.min(1, Math.max(0, number / 100));
 }
 
-function buildBeautyFrameParams(values = {}, assetId = '') {
+function buildBeautyFrameParams(values = {}) {
   const beauty = values.beauty || {};
   const canvas = activeTemplateCanvas.value;
   const rotation = Number(values.angle) || 0;
@@ -5250,7 +5187,6 @@ function buildBeautyFrameParams(values = {}, assetId = '') {
     transform_origin: values.transformOrigin || 'center',
     stabilization: Boolean(beauty.stabilization),
     one_click_beauty: Boolean(beauty.oneClickBeauty),
-    ...buildAssetCropParams(assetId),
   };
 }
 
@@ -5260,7 +5196,7 @@ function buildBeautyFileParams(
   clipStartTimeMs = 0,
 ) {
   return {
-    ...buildBeautyFrameParams(values, assetId),
+    ...buildBeautyFrameParams(values),
     clipStartTime: Math.max(0, Math.round(Number(clipStartTimeMs) || 0)),
     ...buildClipTransitionParams(assetId),
   };
@@ -5827,6 +5763,14 @@ async function continueDefaultTemplateAction(action) {
 }
 
 async function prepareDefaultTemplateAction(action) {
+  if (
+    hasMissingSpecialMediaAssetVideo(
+      activeTemplateLocalInfo.value?.xmlContent,
+    )
+  ) {
+    systemMessage.error('需先导入视频');
+    return;
+  }
   if (templateAssetPreflightRunning.value) return;
   templateAssetPreflightRunning.value = true;
   let tasks;
@@ -6098,7 +6042,7 @@ async function processPendingBeautyPreview() {
     const result = await invoke('preview_composer_beauty_frame', {
       inputVideoPath: request.videoPath,
       timestampMs: request.timestampMs,
-      params: buildBeautyFrameParams(readyValues, request.assetId),
+      params: buildBeautyFrameParams(readyValues),
     });
     if (
       request.generation !== beautyPreviewGeneration ||
