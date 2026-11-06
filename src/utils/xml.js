@@ -116,7 +116,7 @@ export function buildXml(model, options = {}) {
     lines.push('            <track id="recording" z-index="4">');
     recordingClips.forEach((clip) => {
       lines.push(
-        `                <clip starttime="${attr(n(clip.starttime))}" endtime="${attr(n(clip.endtime))}">`,
+        `                <clip starttime="${attr(n(clip.starttime))}" endtime="${attr(n(clip.endtime))}"${clip.id ? ` id="${attr(clip.id)}"` : ''}>`,
         `                    <narration>${text(clip.narration)}</narration>`,
         `                    <prompt>${text(clip.prompt)}</prompt>`,
         `                    <filepath>${text(resolveResourcePath(clip.filepath, { type: 'recordingClip', clip }))}</filepath>`,
@@ -136,7 +136,22 @@ export function buildXml(model, options = {}) {
 
   model.mediaGroups.forEach((group) => {
     lines.push(
-      `        <media-asset id="${attr(group.id)}" name="${attr(group.name)}">`,
+      `        <media-asset${group.special ? ' special="true"' : ''} id="${attr(group.id)}" name="${attr(group.name)}">`,
+    );
+    if (group.special && Array.isArray(group.segments)) {
+      group.segments.forEach((segment) => {
+        lines.push(
+          `            <segments duration="${attr(n(segment.duration))}" prompt="${attr(segment.prompt || '')}" offset="${attr(n(segment.offset))}" key="${attr(segment.key || '')}">`,
+        );
+        (segment.subSegments || []).forEach((subSegment) => {
+          lines.push(
+            `                <subSegments asset-id="${attr(subSegment.assetId)}" start="${attr(n(subSegment.start))}" end="${attr(n(subSegment.end))}" voiceOnly="${subSegment.voiceOnly ? 'true' : 'false'}"></subSegments>`,
+          );
+        });
+        lines.push('            </segments>');
+      });
+    }
+    lines.push(
       `            <type>${group.mediaType === 'audio' ? 'audio' : 'video'}</type>`,
       '            <constraints>',
       `                <minDuration>${n(group.minDuration)}</minDuration>`,
@@ -294,6 +309,7 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
   const readTrackPath = (id) => childText(findTrack(id), 'filepath');
   const recordingClips = directChildren(findTrack('recording'), 'clip').map(
     (clipNode) => ({
+      id: clipNode.getAttribute('id') || '',
       starttime: n(clipNode.getAttribute('starttime')),
       endtime: n(clipNode.getAttribute('endtime')),
       narration: childText(clipNode, 'narration'),
@@ -334,9 +350,30 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
           disposed: false,
         };
       });
+      const segments = directChildren(groupNode, 'segments').map(
+        (segmentNode) => ({
+          key: segmentNode.getAttribute('key') || '',
+          duration: n(segmentNode.getAttribute('duration')),
+          prompt: segmentNode.getAttribute('prompt') || '',
+          offset: n(segmentNode.getAttribute('offset')),
+          subSegments: directChildren(segmentNode, 'subSegments').map(
+            (subSegmentNode) => {
+              const oldAssetId = subSegmentNode.getAttribute('asset-id') || '';
+              return {
+                assetId: assetIdMap.get(oldAssetId) || oldAssetId,
+                start: n(subSegmentNode.getAttribute('start')),
+                end: n(subSegmentNode.getAttribute('end')),
+                voiceOnly: subSegmentNode.getAttribute('voiceOnly') === 'true',
+              };
+            },
+          ),
+        }),
+      );
       return {
         id: parsedId(groupNode.getAttribute('id')),
         name: groupName,
+        special: groupNode.getAttribute('special') === 'true',
+        segments,
         mediaType,
         minDuration: n(childText(constraints, 'minDuration'), 3000),
         maxDuration: n(childText(constraints, 'maxDuration'), 10000),
@@ -345,6 +382,12 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
       };
     },
   );
+
+  recordingClips.forEach((clip) => {
+    if (clip.id && assetIdMap.has(clip.id)) {
+      clip.id = assetIdMap.get(clip.id);
+    }
+  });
 
   const clipsNode = directChild(template, 'clips');
   const clips = directChildren(clipsNode, 'clip').map((clipNode, clipIndex) => {

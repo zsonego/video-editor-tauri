@@ -360,6 +360,35 @@ let sequenceAudioResumeAfterDrag = false;
 const selectedClip = computed(
   () => model.clips.find((clip) => clip.id === selectedClipId.value) ?? null,
 );
+const specialSplitTime = ref(0);
+const selectedSpecialSegmentContext = computed(() => {
+  const clip = selectedClip.value;
+  const match = String(clip?.name || '').match(
+    /^#SEG_([A-Za-z0-9_-]+)_VIDEO$/i,
+  );
+  if (!match) return null;
+  const key = match[1].toLowerCase();
+  const group = model.mediaGroups.find(
+    (candidate) =>
+      candidate.special &&
+      Array.isArray(candidate.segments) &&
+      candidate.segments.some(
+        (segment) => String(segment.key || '').toLowerCase() === key,
+      ),
+  );
+  if (!group) return null;
+  const segment = group.segments.find(
+    (candidate) => String(candidate.key || '').toLowerCase() === key,
+  );
+  if (!segment) return null;
+  return { group, segment, key: match[1] };
+});
+const selectedSpecialSubSegments = computed(() => {
+  const segment = selectedSpecialSegmentContext.value?.segment;
+  if (!segment) return [];
+  if (!Array.isArray(segment.subSegments)) segment.subSegments = [];
+  return segment.subSegments;
+});
 const displayedTransitionEffects = computed(() => {
   const selectedValue = selectedClip.value?.transition?.effect;
   if (
@@ -379,13 +408,15 @@ const displayedTransitionEffects = computed(() => {
 });
 
 const allAssets = computed(() =>
-  model.mediaGroups.flatMap((group) =>
-    group.assets.map((asset) => ({
-      ...asset,
-      groupId: group.id,
-      groupName: group.name,
-    })),
-  ),
+  model.mediaGroups
+    .filter((group) => !group.special)
+    .flatMap((group) =>
+      group.assets.map((asset) => ({
+        ...asset,
+        groupId: group.id,
+        groupName: group.name,
+      })),
+    ),
 );
 const allVideoAssets = computed(() =>
   allAssets.value.filter((asset) => asset.mediaType !== 'audio'),
@@ -400,7 +431,7 @@ const areaAssetGroupTabs = computed(() => [
     count: allVideoAssets.value.length,
   },
   ...model.mediaGroups
-    .filter((group) => !isAudioGroup(group))
+    .filter((group) => !group.special && !isAudioGroup(group))
     .map((group) => ({
       id: group.id,
       name: group.name,
@@ -427,9 +458,10 @@ const normalizedSearchKeyword = computed(() =>
 );
 
 const filteredGroups = computed(() => {
+  const groups = model.mediaGroups.filter((group) => !group.special);
   const keyword = normalizedSearchKeyword.value;
-  if (!keyword) return model.mediaGroups;
-  return model.mediaGroups.filter(
+  if (!keyword) return groups;
+  return groups.filter(
     (group) =>
       group.name.toLowerCase().includes(keyword) ||
       group.assets.some((asset) => asset.name.toLowerCase().includes(keyword)),
@@ -467,7 +499,18 @@ const sequenceTimelineDuration = computed(() => {
     },
     0,
   );
-  return Math.max(1, clipsEnd + SEQUENCE_TIMELINE_TRAILING_DURATION);
+  // 录音片段可能晚于最后一个视频片段，模板总时长也可能更长；
+  // 只按视频片段算会让时间线提前结束，导致后面的录音片段被裁掉。
+  const recordingEnd = (model.tracks.recordingClips || []).reduce(
+    (maximum, clip) => Math.max(maximum, Number(clip.endtime) || 0),
+    0,
+  );
+  const templateDuration = Math.max(0, Number(model.duration) || 0);
+  return Math.max(
+    1,
+    Math.max(clipsEnd, recordingEnd, templateDuration) +
+      SEQUENCE_TIMELINE_TRAILING_DURATION,
+  );
 });
 const sequenceTimelinePixelsPerSecond = computed(() =>
   model.clips.reduce((pixelsPerSecond, clip) => {
@@ -739,6 +782,113 @@ function showToast(message, type = 'success') {
   toast.timer = window.setTimeout(() => {
     toast.visible = false;
   }, 3200);
+}
+
+function addSpecialSubSegment() {
+  const segment = selectedSpecialSegmentContext.value?.segment;
+  if (!segment) return;
+  const subSegments = selectedSpecialSubSegments.value;
+  const duration = Math.max(0, Number(segment.duration) || 0);
+  const sorted = [...subSegments].sort(
+    (left, right) => Number(left.start) - Number(right.start),
+  );
+  const gaps = [];
+  let cursor = 0;
+  sorted.forEach((subSegment) => {
+    const start = Math.max(0, Number(subSegment.start) || 0);
+    const end = Math.min(duration, Number(subSegment.end) || 0);
+    if (start > cursor) gaps.push([cursor, start]);
+    cursor = Math.max(cursor, end);
+  });
+  if (cursor < duration) gaps.push([cursor, duration]);
+  if (!gaps.length) {
+    showToast('当前 Segment 已经没有剩余时间可添加分段', 'warning');
+    return;
+  }
+  const [start, end] = gaps.sort(
+    (left, right) => right[1] - right[0] - (left[1] - left[0]),
+  )[0];
+  const { video } = specialGroupMediaAssets();
+  subSegments.push({
+    assetId: video?.id || '',
+    start,
+    end,
+    voiceOnly: false,
+  });
+  showToast('已添加分段');
+}
+
+function removeSpecialSubSegment(index) {
+  const subSegments = selectedSpecialSubSegments.value;
+  if (index < 0 || index >= subSegments.length) return;
+  subSegments.splice(index, 1);
+  showToast('已删除分段');
+}
+
+function splitSpecialSubSegment(index, splitTime = null) {
+  const segment = selectedSpecialSegmentContext.value?.segment;
+  const subSegments = segment?.subSegments;
+  const current = subSegments?.[index];
+  if (!current) return;
+  const time =
+    splitTime === null || splitTime === ''
+      ? Math.round((Number(current.start) + Number(current.end)) / 2)
+      : Math.round(Number(splitTime));
+  if (
+    !Number.isFinite(time) ||
+    time <= Number(current.start) ||
+    time >= Number(current.end)
+  ) {
+    showToast('分割点必须在当前分段范围内', 'warning');
+    return;
+  }
+  subSegments.splice(
+    index,
+    1,
+    { ...current, end: time },
+    { ...current, start: time },
+  );
+  showToast('已添加分段');
+}
+
+function addSpecialSplitAtInput() {
+  const time = Number(specialSplitTime.value);
+  const subSegments = selectedSpecialSubSegments.value;
+  const index = subSegments.findIndex(
+    (subSegment) =>
+      time > Number(subSegment.start) && time < Number(subSegment.end),
+  );
+  if (index < 0) {
+    showToast('分割点不在任何分段范围内', 'warning');
+    return;
+  }
+  splitSpecialSubSegment(index, time);
+}
+
+function resetSpecialSplitInput() {
+  specialSplitTime.value = 0;
+}
+
+function specialGroupMediaAssets() {
+  const assets = selectedSpecialSegmentContext.value?.group?.assets || [];
+  return {
+    audio: assets.find((asset) =>
+      /\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || ''),
+    ),
+    video: assets.find((asset) =>
+      /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || ''),
+    ),
+  };
+}
+
+function setSpecialSubSegmentVoiceOnly(subSegment, voiceOnly) {
+  const { audio, video } = specialGroupMediaAssets();
+  subSegment.voiceOnly = Boolean(voiceOnly);
+  if (subSegment.voiceOnly && audio) {
+    subSegment.assetId = audio.id;
+  } else if (!subSegment.voiceOnly && video) {
+    subSegment.assetId = video.id;
+  }
 }
 
 function askConfirm({ title, message, confirmText = '确认删除', action }) {
@@ -3369,7 +3519,7 @@ function applyTemplateForEditing(
         payload.projectRoot,
         asset.filepath,
       );
-      if (asset.sourcePath && asset.mediaType !== 'audio') {
+      if (asset.sourcePath && asset.mediaType !== 'audio' && !group.special) {
         asset.thumbnailStatus = 'loading';
       }
     });
@@ -3393,11 +3543,13 @@ function applyTemplateForEditing(
   replaceModel(nextModel, { fromPr });
   if (templateId) activeLocalTemplateKey.value = String(templateId);
   Object.assign(selectedFilePaths, resolvedSelections);
-  const videoAssets = model.mediaGroups.flatMap((group) =>
-    group.assets.filter(
-      (asset) => asset.sourcePath && asset.mediaType !== 'audio',
-    ),
-  );
+  const videoAssets = model.mediaGroups
+    .filter((group) => !group.special)
+    .flatMap((group) =>
+      group.assets.filter(
+        (asset) => asset.sourcePath && asset.mediaType !== 'audio',
+      ),
+    );
   videoAssets.forEach(enqueueThumbnail);
   model.clips
     .filter(
@@ -4953,10 +5105,133 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <section class="drawer-section">
+          <section
+            v-if="selectedSpecialSegmentContext"
+            class="drawer-section special-segment-section"
+          >
             <div class="drawer-section-title">
               <div>
                 <span class="step-number">02</span>
+                <h3>音频分段</h3>
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label>Segment 起点 <small>ms</small></label>
+                <input
+                  :value="selectedSpecialSegmentContext.segment.offset"
+                  type="number"
+                  disabled
+                />
+              </div>
+              <div class="field">
+                <label>Segment 时长 <small>ms</small></label>
+                <input
+                  :value="selectedSpecialSegmentContext.segment.duration"
+                  type="number"
+                  disabled
+                />
+              </div>
+            </div>
+            <div class="field">
+              <label>提示词</label>
+              <textarea
+                v-model="selectedSpecialSegmentContext.segment.prompt"
+                rows="3"
+                placeholder="填写这一段采访的提示词"
+              ></textarea>
+            </div>
+            <div class="special-subsegment-toolbar">
+              <button
+                type="button"
+                class="button button-secondary special-add-subsegment"
+                @click="addSpecialSubSegment"
+              >
+                添加分段
+              </button>
+            </div>
+            <div class="special-subsegment-list">
+              <div
+                v-for="(subSegment, index) in selectedSpecialSubSegments"
+                :key="`special-sub-${index}`"
+                class="special-subsegment-row"
+              >
+                <span class="special-subsegment-index">{{ index + 1 }}</span>
+                <input
+                  v-model.number="subSegment.start"
+                  type="number"
+                  min="0"
+                  step="1"
+                  aria-label="分段开始时间"
+                />
+                <span class="special-subsegment-separator">~</span>
+                <input
+                  v-model.number="subSegment.end"
+                  type="number"
+                  min="0"
+                  step="1"
+                  aria-label="分段结束时间"
+                />
+                <label class="special-voice-toggle">
+                  <input
+                    :checked="subSegment.voiceOnly"
+                    type="checkbox"
+                    @change="
+                      setSpecialSubSegmentVoiceOnly(
+                        subSegment,
+                        $event.target.checked,
+                      )
+                    "
+                  />
+                  纯音频
+                </label>
+                <button
+                  v-if="index < selectedSpecialSubSegments.length - 1"
+                  type="button"
+                  class="special-subsegment-split"
+                  title="在中间切分"
+                  @click="splitSpecialSubSegment(index)"
+                >
+                  切分
+                </button>
+                <button
+                  type="button"
+                  class="special-subsegment-delete"
+                  title="删除分段"
+                  @click="removeSpecialSubSegment(index)"
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+            <div class="special-split-input">
+              <label>
+                分割点 <small>ms</small>
+                <input
+                  v-model.number="specialSplitTime"
+                  type="number"
+                  min="0"
+                  :max="selectedSpecialSegmentContext.segment.duration"
+                  step="1"
+                />
+              </label>
+              <button
+                type="button"
+                class="button button-secondary"
+                @click="addSpecialSplitAtInput"
+              >
+                添加分割点
+              </button>
+            </div>
+            <p class="special-segment-hint">
+              分割只写入 XML 的 segments/subSegments，不会真正裁剪音频文件。
+            </p>
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-title">
+              <div>
+                <span class="step-number">03</span>
                 <h3>画面区域</h3>
               </div>
             </div>
@@ -4988,7 +5263,7 @@ onBeforeUnmount(() => {
           <section class="drawer-section">
             <div class="drawer-section-title with-toggle">
               <div>
-                <span class="step-number">03</span>
+                <span class="step-number">04</span>
                 <h3>片段转场</h3>
               </div>
               <label class="switch">
@@ -10600,6 +10875,125 @@ button.sequence-track-clip.active {
   .canvas-preview-section {
     grid-template-columns: 1fr;
   }
+}
+
+.special-subsegment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.special-subsegment-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto minmax(0, 1fr) auto auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.special-subsegment-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.special-add-subsegment {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.special-subsegment-delete {
+  border: 1px solid #e3c6c6;
+  border-radius: 6px;
+  background: #fff7f7;
+  color: #a04b4b;
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.special-subsegment-delete:hover {
+  border-color: #caa3a3;
+  background: #ffeded;
+}
+
+.special-subsegment-index {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #f3e8f7;
+  color: #765487;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.special-subsegment-row input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d8d8d3;
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.special-subsegment-separator {
+  color: #8b8b84;
+  font-size: 12px;
+}
+
+.special-voice-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #5f5f59;
+}
+
+.special-subsegment-split {
+  border: 1px solid #d8d8d3;
+  border-radius: 6px;
+  background: #fff;
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.special-subsegment-split:hover {
+  border-color: #b9b9b1;
+  background: #f7f7f4;
+}
+
+.special-split-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.special-split-input label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #5f5f59;
+}
+
+.special-split-input input[type='number'] {
+  width: 110px;
+  border: 1px solid #d8d8d3;
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.special-segment-hint {
+  margin: 8px 0 0;
+  color: #8b8b84;
+  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
