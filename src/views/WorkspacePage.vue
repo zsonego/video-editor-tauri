@@ -5887,13 +5887,11 @@ async function startSidebarVideoPreview() {
   try {
     await processCurrentDirtyAssetVideoBeforeCompose();
     const preprocessResult = await ensureAllMaterialVideosPreprocessed(
-      ({ current, total, progress, status }) => {
+      ({ current, total, progress }) => {
         projectPreviewProgress.value = Math.round(
           Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
         );
-        projectPreviewStatus.value = `正在预处理素材（${current}/${total}）：${
-          status || '处理中...'
-        }`;
+        projectPreviewStatus.value = `正在预处理素材（${current}/${total}）`;
       },
     );
     const hasPreprocessing = preprocessResult.generatedCount > 0;
@@ -7803,13 +7801,11 @@ async function startExportProgress() {
     console.log('[export] preprocessing materials before compose');
     await ensureActiveProjectLutsReady();
     const preprocessResult = await ensureAllMaterialVideosPreprocessed(
-      ({ current, total, progress, status }) => {
+      ({ current, total, progress }) => {
         exportProgress.value = Math.round(
           Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
         );
-        exportStatus.value = `正在预处理素材（${current}/${total}）：${
-          status || '处理中...'
-        }`;
+        exportStatus.value = `正在预处理素材（${current}/${total}）`;
       },
     );
     const hasPreprocessing = preprocessResult.generatedCount > 0;
@@ -9952,12 +9948,7 @@ onBeforeUnmount(() => {
                           </button>
                           <button
                             v-else
-                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
-                            :class="
-                              isSegmentGroupFullyImported(collection)
-                                ? 'bg-white/5 text-on-surface-variant/60 border border-white/10 hover:bg-white/10'
-                                : 'bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110'
-                            "
+                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110 disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                             type="button"
                             :disabled="
                               activeProjectReadOnly || materialImportRunning
@@ -10034,12 +10025,7 @@ onBeforeUnmount(() => {
                           </button>
                           <button
                             v-else
-                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
-                            :class="
-                              isSegmentFullyImported(style)
-                                ? 'bg-white/5 text-on-surface-variant/60 border border-white/10 hover:bg-white/10'
-                                : 'bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110'
-                            "
+                            class="px-3 py-1.5 text-[11px] font-bold rounded-md flex items-center gap-1 shrink-0 transition-colors bg-electric-blue text-white shadow-lg shadow-electric-blue/10 hover:brightness-110 disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                             type="button"
                             :disabled="
                               activeProjectReadOnly ||
@@ -10169,12 +10155,7 @@ onBeforeUnmount(() => {
                             <button
                               v-if="!style.special"
                               type="button"
-                              class="px-2 py-1 rounded text-[10px] font-bold shrink-0 transition-colors disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
-                              :class="
-                                isProjectImportedVideo(video)
-                                  ? 'bg-white/5 text-on-surface-variant/60 border border-white/10 hover:bg-white/10'
-                                  : 'bg-electric-blue/10 text-electric-blue hover:bg-electric-blue/20'
-                              "
+                              class="px-2 py-1 rounded text-[10px] font-bold shrink-0 transition-colors bg-electric-blue/10 text-electric-blue hover:bg-electric-blue/20 disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed disabled:pointer-events-none disabled:shadow-none"
                               :disabled="
                                 activeProjectReadOnly || materialImportRunning
                               "
