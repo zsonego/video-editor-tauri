@@ -3,6 +3,17 @@ import { assertNarrationVideoResponse } from './narrationVideo.js';
 const children = (node, name) => Array.from(node?.children || [])
   .filter((child) => child.tagName.toLowerCase() === name.toLowerCase());
 const isTrue = (value) => String(value ?? '').trim().toLowerCase() === 'true';
+export const isTemplatePlaceholderVideoPath = (value) => {
+  const filepath = String(value || '').trim();
+  if (!filepath) return true;
+  if (/^https?:\/\//i.test(filepath)) return false;
+
+  const normalized = filepath.replaceAll('\\', '/').replace(/^\.\//, '');
+  return (
+    /^assets\//i.test(normalized) ||
+    /(^|\/)template\/(?:[^/]+\/)?assets\//i.test(normalized)
+  );
+};
 
 export function hasSpecialMediaAsset(xmlContent, Parser = globalThis.DOMParser) {
   if (!xmlContent) return false;
@@ -22,7 +33,7 @@ export function hasMissingSpecialMediaAssetVideo(xmlContent, Parser = globalThis
       const assets = children(node, 'default-asset')
         .flatMap((defaultAsset) => children(defaultAsset, 'asset'));
       return assets.length === 0 || assets.some(
-        (asset) => !String(asset.getAttribute('filepath') || '').trim(),
+        (asset) => isTemplatePlaceholderVideoPath(asset.getAttribute('filepath')),
       );
     });
 }

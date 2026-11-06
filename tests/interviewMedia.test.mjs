@@ -10,6 +10,7 @@ import {
   getInterviewNarrationClips,
   hasMissingSpecialMediaAssetVideo,
   hasSpecialMediaAsset,
+  isTemplatePlaceholderVideoPath,
 } from '../src/utils/interviewMedia.js';
 import { parseProjectAudioTracks } from '../src/utils/projectAudio.js';
 import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
@@ -35,14 +36,29 @@ const filledXml = xml.replace('<filepath />', '<filepath>https://media.example.t
   .replace('<filepath />', '<filepath>https://media.example.test/a2.wav</filepath>')
   .replace('id="v1" filepath=""', 'id="v1" filepath="https://media.example.test/v1.mp4?a=1&amp;b=2"')
   .replace('id="v2" filepath=""', 'id="v2" filepath="https://media.example.test/v2.mp4"');
+const placeholderXml = xml
+  .replace('id="v1" filepath=""', 'id="v1" filepath="template/assets/DN001.mp4"')
+  .replace('id="v2" filepath=""', 'id="v2" filepath="template/assets/DN002.mp4"');
 const localXml = filledXml.replace('https://media.example.test/v1.mp4?a=1&amp;b=2', '/project/666/media/v1.mp4')
   .replace('https://media.example.test/v2.mp4', '/project/666/media/v2.mp4')
   .replace('https://media.example.test/a1.wav?a=1&amp;b=2', '/project/666/media/a1.wav')
   .replace('https://media.example.test/a2.wav', '/project/666/media/a2.wav');
 
-test('special media assets block preview and export until every video filepath is filled', () => {
+test('special media assets block preview and export until template placeholders are replaced', () => {
   assert.equal(hasMissingSpecialMediaAssetVideo(xml, DOMParser), true);
+  assert.equal(hasMissingSpecialMediaAssetVideo(placeholderXml, DOMParser), true);
+  assert.equal(
+    hasMissingSpecialMediaAssetVideo(
+      placeholderXml.replaceAll(
+        'template/assets/',
+        '/Users/aicut/Library/Application Support/aicut/template/122/assets/',
+      ),
+      DOMParser,
+    ),
+    true,
+  );
   assert.equal(hasMissingSpecialMediaAssetVideo(filledXml, DOMParser), false);
+  assert.equal(hasMissingSpecialMediaAssetVideo(localXml, DOMParser), false);
   assert.equal(
     hasMissingSpecialMediaAssetVideo(
       '<template><media-asset><default-asset><asset filepath="" /></default-asset></media-asset></template>',
@@ -142,6 +158,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     projectAudioTracks: computed(() => parseProjectAudioTracks(activeTemplateLocalInfo.value.xmlContent, DOMParser)),
     narrationScenePlan: ref(null), projectAudioPreparing: ref(false),
     hasSpecialMediaAsset: (value) => hasSpecialMediaAsset(value, DOMParser),
+    isTemplatePlaceholderVideoPath,
     buildInterviewMediaPatch: (value, id, result) => buildInterviewMediaPatch(value, id, result, DOMParser),
     getInterviewNarrationClips,
     interviewAvatarStore,
@@ -204,6 +221,31 @@ test('completed results save to the captured project and immediately expose inte
   assert.equal(videos[0].remoteObjectPath, '');
   assert.equal(videos[0].generatedInterview, true);
   assert.equal(h.narrationTimelineClips.value.length, 2);
+});
+
+test('template placeholder interview videos are visible before one-click import and all switch after completion', async () => {
+  const h = workspace({ content: placeholderXml });
+  await h.initializeDefaultTemplateAssets();
+  const placeholders = h.importSegments.value[1].videos;
+  assert.equal(placeholders.length, 2);
+  assert.deepEqual(
+    Array.from(placeholders, (video) => video.source),
+    ['asset://template/assets/DN001.mp4', 'asset://template/assets/DN002.mp4'],
+  );
+  assert.equal(placeholders.every((video) => !video.generatedInterview), true);
+  assert.equal(h.writes.length, 0);
+
+  await h.applyInterviewVideoResult(response, 'same', placeholderXml, '/project/666', () => {});
+  const completed = h.importSegments.value[1].videos;
+  assert.equal(completed.length, 2);
+  assert.deepEqual(
+    Array.from(completed, (video) => video.source),
+    [
+      response.data.segments[0].sub_segments[1].media_url,
+      response.data.segments[1].sub_segments[0].media_url,
+    ],
+  );
+  assert.equal(completed.every((video) => video.generatedInterview), true);
 });
 
 test('the exact taskId from video-submit is retained after a successful result write for avatar generation', async () => {
@@ -292,7 +334,8 @@ test('online interview assets use the existing locked attribute panel', () => {
   const online = ref(true);
   const locked = runInNewContext(bindingCode('selectedVideoPropertiesLocked'), {
     computed, selectedVideoOnlineOnly: online,
-    activeProjectHasPaid: ref(false), selectedVideoGeneratePath: ref(''),
+    activeProjectHasPaid: ref(false), materialImportRunning: ref(false),
+    selectedVideoGeneratePath: ref(''),
   });
   assert.equal(locked.value, true);
   online.value = false;

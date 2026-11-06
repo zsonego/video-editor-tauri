@@ -77,6 +77,7 @@ import {
   getInterviewNarrationClips,
   hasMissingSpecialMediaAssetVideo,
   hasSpecialMediaAsset,
+  isTemplatePlaceholderVideoPath,
 } from '../utils/interviewMedia';
 import {
   createProjectAudioWriter,
@@ -3463,6 +3464,7 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
   if (interview) {
     const filepath = String(asset.filepath || '').trim();
     const onlineOnly = /^https?:\/\//i.test(filepath);
+    const generatedInterview = !isTemplatePlaceholderVideoPath(filepath);
     const durationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
     return {
       id: `interview-${asset.id}`,
@@ -3472,7 +3474,7 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
       source: resolveTemplateVideoSource(filepath),
       localPath: onlineOnly ? '' : resolveTemplateAssetPath(filepath),
       assetId: asset.id || '',
-      generatedInterview: true,
+      generatedInterview,
       missing: false,
       onlineOnly,
       remoteFileName: '',
