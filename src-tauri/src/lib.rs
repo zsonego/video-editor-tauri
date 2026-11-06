@@ -3136,7 +3136,7 @@ fn file_content_hash(path: &Path) -> Result<String, String> {
     Ok(format!("{:016x}", hasher.finish()))
 }
 
-fn sha256_fingerprint(reader: &mut impl Read) -> io::Result<String> {
+fn sha256_hex(reader: &mut impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
     loop {
@@ -3147,13 +3147,17 @@ fn sha256_fingerprint(reader: &mut impl Read) -> io::Result<String> {
         hasher.update(&buffer[..read_count]);
     }
     let digest = hasher.finalize();
-    let mut fingerprint = String::with_capacity(32);
+    let mut hash = String::with_capacity(64);
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    for byte in digest.iter().take(16) {
-        fingerprint.push(HEX[(byte >> 4) as usize] as char);
-        fingerprint.push(HEX[(byte & 0x0f) as usize] as char);
+    for byte in digest {
+        hash.push(HEX[(byte >> 4) as usize] as char);
+        hash.push(HEX[(byte & 0x0f) as usize] as char);
     }
-    Ok(fingerprint)
+    Ok(hash)
+}
+
+fn sha256_fingerprint(reader: &mut impl Read) -> io::Result<String> {
+    sha256_hex(reader).map(|hash| hash[..32].to_string())
 }
 
 fn sha256_fingerprints_for_paths(paths: &[PathBuf]) -> Vec<String> {
@@ -8822,6 +8826,18 @@ fn get_bos_upload_file_size(file_path: String) -> Result<u64, String> {
 }
 
 #[tauri::command]
+async fn get_bos_upload_file_sha256(file_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = bos_upload_mp4_path(&file_path)?;
+        let mut file =
+            fs::File::open(path).map_err(|error| format!("读取上传视频失败：{error}"))?;
+        sha256_hex(&mut file).map_err(|error| format!("计算上传视频 SHA-256 失败：{error}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn read_bos_upload_file_chunk(
     file_path: String,
     chunk_index: u64,
@@ -9907,6 +9923,7 @@ pub fn run() {
             save_custom_template_upload_state,
             read_custom_template_upload_chunk,
             get_bos_upload_file_size,
+            get_bos_upload_file_sha256,
             read_bos_upload_file_chunk,
             generate_asset_thumbnail,
             read_lut_cache_manifest,
@@ -10070,6 +10087,15 @@ mod tests {
         assert_eq!(
             sha256_fingerprint(&mut input).expect("hash content"),
             "ba7816bf8f01cfea414140de5dae2223"
+        );
+    }
+
+    #[test]
+    fn hashes_file_content_as_full_lowercase_sha256_hex() {
+        let mut input = io::Cursor::new(b"abc");
+        assert_eq!(
+            sha256_hex(&mut input).expect("hash content"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
 

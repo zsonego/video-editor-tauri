@@ -4812,6 +4812,13 @@ async function uploadSpecialMediaAsset(segment) {
     assertCurrent();
     if (!filePath) return;
     cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
+    const fileSha256 = String(
+      await invoke('get_bos_upload_file_sha256', { filePath }),
+    ).trim().toLowerCase();
+    assertCurrent();
+    if (!/^[0-9a-f]{64}$/.test(fileSha256)) {
+      throw new Error('上传视频的 SHA-256 计算结果无效');
+    }
 
     const bucket = getStoredUploadBucket('video');
     const renterId = String(getStoredTenantId() || '').trim();
@@ -4855,6 +4862,7 @@ async function uploadSpecialMediaAsset(segment) {
     const submitted = await submitNarrationVideo({
       projectId: normalizeBackendId(projectId),
       videoUrl: url,
+      fileSha256,
       language: 'zh',
       genDigitalAvatar: false,
       analyzeVideo: false,

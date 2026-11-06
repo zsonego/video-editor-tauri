@@ -34,6 +34,7 @@ const parsers = runInNewContext(`
 `, { DOMParser, formatMaterialDurationRange: () => '--' });
 
 const returnedUrl = 'https://bos.example.test/download.mp4';
+const selectedFileSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const completedResult = { result: 0, description: 'ok', data: { status: 'completed', task_id: 'video-task', segments: [] } };
 const interviewXml = `<xmeml><template>
   <media-asset id="xml-interview" name="普通分类" />
@@ -44,6 +45,7 @@ const interviewXml = `<xmeml><template>
 </template></xmeml>`;
 function harness({
   picker = async () => '/tmp/test-video.mp4',
+  hash = async () => selectedFileSha256,
   upload = async () => ({}),
   download = async () => ({ code: 0, data: { url: returnedUrl, expiration: '2026-10-26T18:04:11+08:00' } }),
   submit = async () => ({ code: 0, data: { taskId: 'video-task' } }),
@@ -57,6 +59,7 @@ function harness({
   const errors = [];
   const normalImports = [];
   const downloadPaths = [];
+  const hashPaths = [];
   const logs = [];
   const submissions = [];
   const statusCalls = [];
@@ -75,6 +78,11 @@ function harness({
     activeProjectDir: ref(`/project/${projectId}`),
     activeTemplateLocalInfo: ref({ xmlContent: xml }),
     pickMp4VideoPath: async () => { pickCount += 1; return picker(); },
+    invoke: async (command, args) => {
+      assert.equal(command, 'get_bos_upload_file_sha256');
+      hashPaths.push(args.filePath);
+      return hash(args.filePath);
+    },
     getStoredUploadBucket: () => 'test-video',
     getStoredTenantId: () => 'test-tenant',
     getUploadCredential: async () => ({}),
@@ -110,7 +118,7 @@ function harness({
     ({ specialMediaAssetUploadIds, isSpecialMediaAssetUploading, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, hashPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -216,6 +224,7 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
   assert.deepEqual(bindings.submissions, [{
     projectId: 666,
     videoUrl: returnedUrl,
+    fileSha256: selectedFileSha256,
     language: 'zh',
     genDigitalAvatar: false,
     analyzeVideo: false,
@@ -226,6 +235,7 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
     ],
   }]);
   assert.deepEqual(bindings.statusCalls, ['video-task']);
+  assert.deepEqual(bindings.hashPaths, ['/tmp/test-video.mp4']);
   assert.equal(bindings.appliedResults.length, 1);
   assert.equal(bindings.appliedResults[0][0], completedResult);
   assert.equal(bindings.appliedResults[0][1], 'xml-interview');
@@ -234,6 +244,18 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
   assert.deepEqual(bindings.sourceTaskIds, ['video-task']);
   assert.deepEqual(bindings.logs, [[completedResult]]);
   assert.equal(bindings.activeTemplateLocalInfo.value.xmlContent, before);
+});
+
+test('file SHA-256 is normalized to lowercase and must contain exactly 64 hexadecimal characters', async () => {
+  const uppercase = harness({ hash: async () => selectedFileSha256.toUpperCase() });
+  await uppercase.uploadSpecialMediaAsset(segment);
+  assert.equal(uppercase.submissions[0].fileSha256, selectedFileSha256);
+
+  const invalid = harness({ hash: async () => 'not-a-sha256' });
+  await invalid.uploadSpecialMediaAsset(segment);
+  assert.deepEqual(invalid.errors, ['上传视频的 SHA-256 计算结果无效']);
+  assert.equal(invalid.uploadCount, 0);
+  assert.equal(invalid.submissions.length, 0);
 });
 
 test('the import button remains busy while completed results are saved and rendered', async () => {
