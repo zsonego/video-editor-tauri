@@ -105,7 +105,6 @@ const INTERVIEW_PREVIEW_TABS = Object.freeze([
   { value: 'original', label: '原素材' },
   { value: 'digital-avatar', label: '生成数字人' },
 ]);
-const materialResetConfirmVisible = ref(false);
 const transform = reactive({
   x: canvasWidth.value / 2,
   y: canvasHeight.value / 2,
@@ -1145,12 +1144,6 @@ function requestFooterPrimaryAction() {
   requestBeautyPreview();
 }
 
-function confirmMaterialReset() {
-  if (props.projectReadOnly) return;
-  materialResetConfirmVisible.value = false;
-  emit('material-reset-request');
-}
-
 onMounted(async () => {
   await nextTick();
   fabricCanvas = new Canvas(canvasElement.value, {
@@ -1792,7 +1785,7 @@ defineExpose({
             @click="
               !projectReadOnly &&
               !onlineSource &&
-              (materialResetConfirmVisible = true)
+              emit('material-reset-request')
             "
           >
             {{ materialResetLoading ? '编辑中…' : '编辑' }}
@@ -1819,41 +1812,6 @@ defineExpose({
       </aside>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="materialResetConfirmVisible"
-        class="material-reset-dialog-backdrop"
-        @click.self="materialResetConfirmVisible = false"
-      >
-        <div
-          class="material-reset-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="material-reset-dialog-title"
-        >
-          <div class="material-reset-dialog-header">
-            <strong id="material-reset-dialog-title">素材重置</strong>
-          </div>
-          <p>是否重置素材为初始状态？</p>
-          <div class="material-reset-dialog-actions">
-            <button
-              class="material-reset-dialog-button"
-              type="button"
-              @click="materialResetConfirmVisible = false"
-            >
-              否
-            </button>
-            <button
-              class="material-reset-dialog-button is-confirm"
-              type="button"
-              @click="confirmMaterialReset"
-            >
-              是
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </section>
 </template>
 
@@ -2241,81 +2199,6 @@ defineExpose({
   border-color: #686868;
   color: #ffffff;
   background: #3a3a3a;
-}
-
-.material-reset-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(2px);
-}
-
-.material-reset-dialog {
-  width: min(340px, calc(100vw - 40px));
-  overflow: hidden;
-  border: 1px solid #454545;
-  border-radius: 8px;
-  color: #e5e5e5;
-  background: #242424;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58);
-}
-
-.material-reset-dialog-header {
-  display: flex;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 14px;
-  border-bottom: 1px solid #393939;
-  font-size: 12px;
-}
-
-.material-reset-dialog p {
-  margin: 0;
-  padding: 22px 16px;
-  color: #e0e0e0;
-  font-size: 13px;
-  text-align: center;
-}
-
-.material-reset-dialog-actions {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
-  padding: 0 14px 14px;
-}
-
-.material-reset-dialog-button {
-  min-width: 64px;
-  height: 30px;
-  border: 1px solid #4a4a4a;
-  border-radius: 4px;
-  color: #d8d8d8;
-  background: #303030;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.material-reset-dialog-button:hover {
-  border-color: #666666;
-  color: #ffffff;
-  background: #3a3a3a;
-}
-
-.material-reset-dialog-button.is-confirm {
-  border-color: #4a8eff;
-  color: #ffffff;
-  background: #3f78ca;
-}
-
-.material-reset-dialog-button.is-confirm:hover {
-  border-color: #75a9ff;
-  background: #4a8eff;
 }
 
 .properties-footer {

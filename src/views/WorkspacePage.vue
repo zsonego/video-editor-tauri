@@ -111,6 +111,7 @@ const PROJECT_COPY_RECOVERY_STORAGE_KEY = 'aicut-pending-project-copy';
 const NARRATION_TASK_STORAGE_KEY = 'aicut-narration-task-db-ids';
 const NARRATION_SCENE_PLAN_POLL_INTERVAL_MS = 3000;
 const NEWBORN_TEMPLATE_CATEGORY_ID = 1;
+const NEWBORN_BEAUTY_CONFIRMATION_ENABLED = false;
 
 // 模板列表、收藏列表及请求状态。
 const categories = ref([]);
@@ -4131,7 +4132,10 @@ function resetNewbornBeautyConfirmation() {
 
 function requestNewbornBeautyConfirmation(action) {
   if (typeof action !== 'function') return;
-  if (!activeTemplateIsNewborn.value) {
+  if (
+    !NEWBORN_BEAUTY_CONFIRMATION_ENABLED ||
+    !activeTemplateIsNewborn.value
+  ) {
     return action();
   }
 
