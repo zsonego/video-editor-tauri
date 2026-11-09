@@ -3608,8 +3608,19 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
     }
 
     const videos = [];
+    const specialSegments = Array.isArray(segment.segments)
+      ? segment.segments
+      : [];
     for (const [index, asset] of assets.entries()) {
-      videos.push(await createTemplateAssetVideo(asset, index, { interview: segment.special }));
+      const video = await createTemplateAssetVideo(asset, index, {
+        interview: segment.special,
+      });
+      if (segment.special) {
+        const segmentInfo = specialSegments[index] || null;
+        video.segmentKey = segmentInfo?.key || '';
+        video.prompt = segmentInfo?.prompt || '';
+      }
+      videos.push(video);
     }
     if (projectDir !== activeProjectDir.value) return;
 
@@ -3617,6 +3628,31 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
       imported: videos.length >= (Number(segment.count) || 0),
       videos,
     };
+  }
+}
+
+async function applyInterviewSegmentPrompt(video, value) {
+  const segmentKey = String(video?.segmentKey || '').trim();
+  const projectDir = activeProjectDir.value;
+  if (!segmentKey || !projectDir) return;
+  const prompt = String(value ?? '');
+  const previous = String(video?.prompt || '');
+  if (prompt === previous) return;
+  video.prompt = prompt;
+  try {
+    const updatedXml = await invoke('update_project_segment_prompt', {
+      projectDir,
+      segmentKey,
+      prompt,
+    });
+    if (typeof updatedXml === 'string' && updatedXml.trim()) {
+      applyActiveProjectTemplateXml(updatedXml);
+    }
+  } catch (error) {
+    video.prompt = previous;
+    systemMessage.error(
+      (typeof error === 'string' ? error : error?.message) || '提示词保存失败',
+    );
   }
 }
 
@@ -8986,13 +9022,31 @@ function parseMediaAssetText(match, index, parentGroup = null) {
     getElementText(body, 'name') ||
     sourceId ||
     `素材 ${index + 1}`;
-  const segmentCount = Array.from(body.matchAll(/<segments\b/gi)).length;
+  const segments = Array.from(
+    body.matchAll(/<segments\b([^>]*)>([\s\S]*?)<\/segments>/gi),
+  ).map((segmentMatch) => {
+    const segmentAttributes = segmentMatch[1] || '';
+    const prompt = String(getAttributeValue(segmentAttributes, 'prompt') || '')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    return {
+      key: getAttributeValue(segmentAttributes, 'key') || '',
+      prompt,
+      offset: Number(getAttributeValue(segmentAttributes, 'offset')) || 0,
+      duration: Number(getAttributeValue(segmentAttributes, 'duration')) || 0,
+    };
+  });
+  const segmentCount = segments.length;
 
   return {
     sourceId,
     name,
     special,
     segmentCount,
+    segments,
     shot: getElementText(body, 'comment'),
     count: special ? 0 : defaultAssets.length,
     durationRange: formatMaterialDurationRange(
@@ -10228,6 +10282,23 @@ onBeforeUnmount(() => {
                                     }}
                                   </template>
                                 </div>
+                                <input
+                                  v-if="style.special && video.segmentKey"
+                                  :value="video.prompt || ''"
+                                  class="mt-1 w-full h-7 bg-surface-container-lowest/50 border border-outline-variant/30 rounded px-2 text-[10px] text-on-surface placeholder:text-on-surface-variant/50 focus:border-electric-blue outline-none transition-colors"
+                                  type="text"
+                                  placeholder="输入该采访片段的提示词"
+                                  :disabled="
+                                    activeProjectReadOnly || materialImportRunning
+                                  "
+                                  @click.stop
+                                  @change="
+                                    applyInterviewSegmentPrompt(
+                                      video,
+                                      $event.target.value,
+                                    )
+                                  "
+                                />
                               </div>
                             </div>
                             <button

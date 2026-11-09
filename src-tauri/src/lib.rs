@@ -7697,6 +7697,72 @@ fn update_project_asset_properties(
     })
 }
 
+fn update_segment_prompt_xml(
+    template_xml: &str,
+    segment_key: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let mut output = String::with_capacity(template_xml.len());
+    let mut cursor = 0;
+    let mut search_start = 0;
+    let mut updated_count = 0;
+
+    while let Some(relative_start) = template_xml[search_start..].find("<segments") {
+        let tag_start = search_start + relative_start;
+        let after_name = template_xml[tag_start + "<segments".len()..].chars().next();
+        if !is_xml_name_boundary(after_name) {
+            search_start = tag_start + "<segments".len();
+            continue;
+        }
+        let Some(relative_tag_end) = template_xml[tag_start..].find('>') else {
+            break;
+        };
+        let tag_end = tag_start + relative_tag_end + 1;
+        let tag = &template_xml[tag_start..tag_end];
+        if xml_attribute_value(tag, "key").as_deref() == Some(segment_key) {
+            output.push_str(&template_xml[cursor..tag_start]);
+            output.push_str(&replace_or_insert_xml_attribute(tag, "prompt", prompt));
+            cursor = tag_end;
+            updated_count += 1;
+        }
+        search_start = tag_end;
+    }
+
+    if updated_count == 0 {
+        return Err(format!("未找到 key 为 {segment_key} 的 segments 节点"));
+    }
+    output.push_str(&template_xml[cursor..]);
+    Ok(output)
+}
+
+#[tauri::command]
+fn update_project_segment_prompt(
+    project_dir: String,
+    segment_key: String,
+    prompt: String,
+) -> Result<String, String> {
+    let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
+    let segment_key = segment_key.trim();
+    if segment_key.is_empty() {
+        return Err("segmentKey 不能为空".to_string());
+    }
+
+    let (_, project_root) = ensure_aicut_dirs()?;
+    let project_root = fs::canonicalize(project_root).map_err(|error| error.to_string())?;
+    let project_dir =
+        fs::canonicalize(PathBuf::from(project_dir)).map_err(|error| error.to_string())?;
+    if !project_dir.starts_with(&project_root) {
+        return Err("项目目录无效".to_string());
+    }
+
+    let template_file_path = project_dir.join("template.xml");
+    let template_xml =
+        fs::read_to_string(&template_file_path).map_err(|error| error.to_string())?;
+    let updated_template_xml = update_segment_prompt_xml(&template_xml, segment_key, &prompt)?;
+    fs::write(&template_file_path, &updated_template_xml).map_err(|error| error.to_string())?;
+    Ok(updated_template_xml)
+}
+
 #[tauri::command]
 fn update_project_one_click_beauty(
     project_dir: String,
@@ -9952,6 +10018,7 @@ pub fn run() {
             adapt_project_asset_speed,
             update_project_asset_offset,
             update_project_asset_properties,
+            update_project_segment_prompt,
             update_project_one_click_beauty,
             update_project_audio_tracks,
             update_project_interview_media,
