@@ -5113,26 +5113,6 @@ onBeforeUnmount(() => {
             <div class="drawer-section-title">
               <div>
                 <span class="step-number">02</span>
-                <h3>视频提示词</h3>
-              </div>
-            </div>
-            <div class="field">
-              <label>提示词</label>
-              <textarea
-                v-model="selectedSpecialSegmentContext.segment.prompt"
-                rows="3"
-                placeholder="填写这一条采访视频的提示词"
-              ></textarea>
-            </div>
-          </section>
-
-          <section
-            v-if="selectedSpecialSegmentContext"
-            class="drawer-section special-segment-section"
-          >
-            <div class="drawer-section-title">
-              <div>
-                <span class="step-number">03</span>
                 <h3>音频分段</h3>
               </div>
             </div>
@@ -5241,10 +5221,30 @@ onBeforeUnmount(() => {
             </p>
           </section>
 
-          <section class="drawer-section">
+          <section
+            v-if="selectedSpecialSegmentContext"
+            class="drawer-section special-segment-section"
+          >
             <div class="drawer-section-title">
               <div>
                 <span class="step-number">03</span>
+                <h3>提示词</h3>
+              </div>
+            </div>
+            <div class="field">
+              <label>提示词</label>
+              <textarea
+                v-model="selectedSpecialSegmentContext.segment.prompt"
+                rows="3"
+                placeholder="填写这一段采访的提示词"
+              ></textarea>
+            </div>
+          </section>
+
+          <section class="drawer-section">
+            <div class="drawer-section-title">
+              <div>
+                <span class="step-number">04</span>
                 <h3>画面区域</h3>
               </div>
             </div>
@@ -5276,7 +5276,7 @@ onBeforeUnmount(() => {
           <section class="drawer-section">
             <div class="drawer-section-title with-toggle">
               <div>
-                <span class="step-number">04</span>
+                <span class="step-number">05</span>
                 <h3>片段转场</h3>
               </div>
               <label class="switch">
@@ -5344,7 +5344,7 @@ onBeforeUnmount(() => {
           <section class="drawer-section">
             <div class="drawer-section-title">
               <div>
-                <span class="step-number">04</span>
+                <span class="step-number">06</span>
                 <h3>字幕</h3>
               </div>
             </div>
