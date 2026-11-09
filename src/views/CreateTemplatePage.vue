@@ -5113,6 +5113,26 @@ onBeforeUnmount(() => {
             <div class="drawer-section-title">
               <div>
                 <span class="step-number">02</span>
+                <h3>视频提示词</h3>
+              </div>
+            </div>
+            <div class="field">
+              <label>提示词</label>
+              <textarea
+                v-model="selectedSpecialSegmentContext.segment.prompt"
+                rows="3"
+                placeholder="填写这一条采访视频的提示词"
+              ></textarea>
+            </div>
+          </section>
+
+          <section
+            v-if="selectedSpecialSegmentContext"
+            class="drawer-section special-segment-section"
+          >
+            <div class="drawer-section-title">
+              <div>
+                <span class="step-number">03</span>
                 <h3>音频分段</h3>
               </div>
             </div>
@@ -5133,14 +5153,6 @@ onBeforeUnmount(() => {
                   disabled
                 />
               </div>
-            </div>
-            <div class="field">
-              <label>提示词</label>
-              <textarea
-                v-model="selectedSpecialSegmentContext.segment.prompt"
-                rows="3"
-                placeholder="填写这一段采访的提示词"
-              ></textarea>
             </div>
             <div class="special-subsegment-toolbar">
               <button
