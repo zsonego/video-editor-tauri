@@ -2764,7 +2764,10 @@ async function startEditing() {
     await initializeProjectAssetOffsets();
     await initializeProjectAssetProperties();
   } catch (error) {
-    systemMessage.error(error?.message || '工程素材属性初始化失败');
+    const message =
+      (typeof error === 'string' ? error : error?.message) ||
+      '工程素材属性初始化失败';
+    systemMessage.error(message);
     return false;
   }
   currentViewState.value = 'import';
@@ -6351,6 +6354,8 @@ async function initializeProjectAssetProperties() {
       if (video.onlineOnly) continue;
       const assetId = String(video.assetId || '').trim();
       if (!assetId || initializedAssetIds.has(assetId)) continue;
+      // 只初始化真正出现在 area 里的素材；分段音频等纯元数据 asset 可能没有 area。
+      if (findTemplateAreaMatches(assetId).length === 0) continue;
 
       initializedAssetIds.add(assetId);
       const currentValues = normalizeVideoTransformValues(

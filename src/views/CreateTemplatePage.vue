@@ -871,14 +871,14 @@ function resetSpecialSplitInput() {
 
 function specialGroupMediaAssets() {
   const assets = selectedSpecialSegmentContext.value?.group?.assets || [];
-  return {
-    audio: assets.find((asset) =>
-      /\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || ''),
-    ),
-    video: assets.find((asset) =>
-      /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || ''),
-    ),
-  };
+  const video = assets.find((asset) =>
+    /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || ''),
+  );
+  const audio = assets.find((asset) =>
+    /\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || ''),
+  );
+  // 分段的音频通常与采访视频同源：没有独立音频素材时直接复用视频素材。
+  return { audio: audio || video, video };
 }
 
 function setSpecialSubSegmentVoiceOnly(subSegment, voiceOnly) {
