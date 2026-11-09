@@ -363,9 +363,10 @@ const selectedClip = computed(
 const specialSplitTime = ref(0);
 const selectedSpecialSegmentContext = computed(() => {
   const clip = selectedClip.value;
-  const match = String(clip?.name || '').match(
-    /^#SEG_([A-Za-z0-9_-]+)_VIDEO$/i,
-  );
+  const clipName = String(clip?.name || '');
+  const match =
+    clipName.match(/^#SEG_VIDEO_([A-Za-z0-9_-]+?)_S\d+$/i) ||
+    clipName.match(/^#SEG_([A-Za-z0-9_-]+)_VIDEO$/i);
   if (!match) return null;
   const key = match[1].toLowerCase();
   const group = model.mediaGroups.find(
