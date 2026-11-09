@@ -390,18 +390,6 @@ const selectedSpecialSubSegments = computed(() => {
   if (!Array.isArray(segment.subSegments)) segment.subSegments = [];
   return segment.subSegments;
 });
-// 子分段记录素材源 in/out，分割点上限取已有分段的最后一个 out。
-const specialSubSegmentMaxEnd = computed(() => {
-  const maxEnd = selectedSpecialSubSegments.value.reduce(
-    (value, subSegment) => Math.max(value, Number(subSegment.end) || 0),
-    0,
-  );
-  if (maxEnd > 0) return maxEnd;
-  return Math.max(
-    0,
-    Number(selectedSpecialSegmentContext.value?.segment?.duration) || 0,
-  );
-});
 const displayedTransitionEffects = computed(() => {
   const selectedValue = selectedClip.value?.transition?.effect;
   if (
@@ -801,19 +789,31 @@ function addSpecialSubSegment() {
   const segment = selectedSpecialSegmentContext.value?.segment;
   if (!segment) return;
   const subSegments = selectedSpecialSubSegments.value;
-  const defaultDuration = Math.max(1, Math.round(Number(segment.duration) || 0) || 3000);
-  // 子分段记录素材自身的源 in/out，新增分段默认接在已有分段之后，
-  // 不要求音频和视频连续或共用一个时间基准。
-  const base = subSegments.reduce(
-    (max, subSegment) => Math.max(max, Number(subSegment.end) || 0),
-    0,
+  const duration = Math.max(0, Number(segment.duration) || 0);
+  const sorted = [...subSegments].sort(
+    (left, right) => Number(left.start) - Number(right.start),
   );
-  const start = Math.max(0, Math.round(base));
+  const gaps = [];
+  let cursor = 0;
+  sorted.forEach((subSegment) => {
+    const start = Math.max(0, Number(subSegment.start) || 0);
+    const end = Math.min(duration, Number(subSegment.end) || 0);
+    if (start > cursor) gaps.push([cursor, start]);
+    cursor = Math.max(cursor, end);
+  });
+  if (cursor < duration) gaps.push([cursor, duration]);
+  if (!gaps.length) {
+    showToast('当前 Segment 已经没有剩余时间可添加分段', 'warning');
+    return;
+  }
+  const [start, end] = gaps.sort(
+    (left, right) => right[1] - right[0] - (left[1] - left[0]),
+  )[0];
   const { video } = specialGroupMediaAssets();
   subSegments.push({
     assetId: video?.id || '',
     start,
-    end: start + defaultDuration,
+    end,
     voiceOnly: false,
   });
   showToast('已添加分段');
@@ -5204,7 +5204,7 @@ onBeforeUnmount(() => {
                   v-model.number="specialSplitTime"
                   type="number"
                   min="0"
-                  :max="specialSubSegmentMaxEnd"
+                  :max="selectedSpecialSegmentContext.segment.duration"
                   step="1"
                 />
               </label>
@@ -5217,7 +5217,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <p class="special-segment-hint">
-              子分段记录素材自身的源 in/out：音频取音频、视频取视频，同一片段可以包含多个不连续的音频分段。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
+              默认不生成子分段。只有同一片段的音频不连续时，才会按各段音频分别生成子段。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
             </p>
           </section>
 
