@@ -114,6 +114,9 @@ const NARRATION_TASK_STORAGE_KEY = 'aicut-narration-task-db-ids';
 const NARRATION_SCENE_PLAN_POLL_INTERVAL_MS = 3000;
 const NEWBORN_TEMPLATE_CATEGORY_ID = 1;
 const NEWBORN_BEAUTY_CONFIRMATION_ENABLED = false;
+const PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT =
+  'project-media-preparation-progress';
+const PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE = 5;
 
 // 模板列表、收藏列表及请求状态。
 const categories = ref([]);
@@ -751,6 +754,7 @@ const DEFAULT_INTERVIEW_AVATAR_STATE = Object.freeze({
   mode: 'original', loading: false, submitted: false,
 });
 let exportInterval = null;
+let exportPreparedMediaProgress = 0;
 let exportFinishedAudio = null;
 let exportFinishedAudioContext = null;
 let exportFinishedAudioBuffer = null;
@@ -1432,6 +1436,7 @@ async function goHome() {
   exportFingerprints.value = null;
   exportNeedDeduct.value = false;
   exportPreviewCredit.value = 0;
+  exportPreparedMediaProgress = 0;
   defaultTemplateExportConfirmVisible.value = false;
   importOverwriteConfirmVisible.value = false;
   resetNewbornBeautyConfirmation();
@@ -2275,21 +2280,43 @@ async function saveProjectAudioBeforeLeaving() {
   }
 }
 
-async function prepareCurrentProjectMedia() {
+async function prepareCurrentProjectMedia({ progressId = '', onProgress } = {}) {
   const projectDir = activeProjectDir.value;
   if (!projectDir) throw new Error('当前工程目录不存在');
   if (Array.from(interviewAvatarControllers.values()).some((job) => job.projectDir === projectDir)) {
     throw new Error('数字人正在生成，请完成后再预览或导出成片');
   }
   projectAudioPreparing.value = true;
+  let unlistenProgress = null;
   try {
+    if (progressId && typeof onProgress === 'function') {
+      unlistenProgress = await listen(
+        PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT,
+        (event) => {
+          const payload = event.payload || {};
+          if (payload.progressId !== progressId) return;
+          onProgress(payload);
+        },
+      );
+    }
     await interviewMediaWriteQueue;
     await projectAudioWriter.flush();
-    const xml = await invoke('prepare_project_audio', { projectDir });
+    const result = await invoke('prepare_project_audio', {
+      projectDir,
+      progressId: progressId || null,
+    });
+    const xml = typeof result === 'string' ? result : result?.xml;
+    if (!String(xml || '').trim()) {
+      throw new Error('工程音视频准备完成，但未返回工程 XML');
+    }
     if (projectDir !== activeProjectDir.value) throw new Error('当前工程已切换，请重新操作');
     applyActiveProjectTemplateXml(xml);
     await refreshInterviewVideoAssets(xml, projectDir);
+    return {
+      downloadedCount: Math.max(0, Number(result?.downloadedCount) || 0),
+    };
   } finally {
+    unlistenProgress?.();
     projectAudioPreparing.value = false;
   }
 }
@@ -5853,13 +5880,33 @@ async function startSidebarVideoPreview() {
       },
     );
     const hasPreprocessing = preprocessResult.generatedCount > 0;
-    projectPreviewProgress.value = hasPreprocessing ? 10 : 0;
-    projectPreviewStatus.value = '正在下载并准备工程音视频...';
-
-    await prepareCurrentProjectMedia();
-    projectPreviewStatus.value = '正在生成整片预览...';
+    const preprocessingProgress = hasPreprocessing ? 10 : 0;
+    projectPreviewProgress.value = preprocessingProgress;
+    projectPreviewStatus.value = '正在检查工程音视频...';
 
     const previewId = `composer-preview-${Date.now()}`;
+    const mediaPreparation = await prepareCurrentProjectMedia({
+      progressId: previewId,
+      onProgress: (payload) => {
+        const mediaProgress = Math.max(
+          0,
+          Math.min(100, Number(payload.progress) || 0),
+        );
+        projectPreviewProgress.value = Math.round(
+          preprocessingProgress +
+            mediaProgress * (PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE / 100),
+        );
+        projectPreviewStatus.value =
+          payload.status || '正在下载工程音视频...';
+      },
+    });
+    const composerStartProgress =
+      preprocessingProgress +
+      (mediaPreparation.downloadedCount > 0
+        ? PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE
+        : 0);
+    projectPreviewProgress.value = composerStartProgress;
+    projectPreviewStatus.value = '正在生成整片预览...';
 
     projectPreviewProgressUnlisten?.();
     projectPreviewProgressUnlisten = await listen(
@@ -5872,9 +5919,10 @@ async function startSidebarVideoPreview() {
           0,
           Math.min(100, Number(payload.progress) || 0),
         );
-        projectPreviewProgress.value = hasPreprocessing
-          ? Math.round(10 + composerProgress * 0.9)
-          : Math.round(composerProgress);
+        projectPreviewProgress.value = Math.round(
+          composerStartProgress +
+            composerProgress * ((100 - composerStartProgress) / 100),
+        );
         projectPreviewStatus.value =
           payload.status || projectPreviewStatus.value;
       },
@@ -7581,6 +7629,7 @@ async function selectExportFile() {
   exportPreparing.value = true;
   if (exportInterval) clearInterval(exportInterval);
   resetExportProgress();
+  exportPreparedMediaProgress = 0;
   exportSelectedPath.value = '';
   exportFingerprints.value = null;
   exportNeedDeduct.value = false;
@@ -7611,8 +7660,33 @@ async function selectExportFile() {
       throw new Error('当前工程信息不完整，无法导出');
     }
 
+    exportSelectedPath.value = outputPath;
+    exportSelectedDir.value = await dirname(outputPath);
+    exportState.value = 'progress';
+    exportStatus.value = '正在检查工程音视频...';
+    exportModalVisible.value = true;
+
     await processCurrentDirtyAssetVideoBeforeCompose();
-    await prepareCurrentProjectMedia();
+    const preparationId = `project-media-export-${Date.now()}`;
+    const mediaPreparation = await prepareCurrentProjectMedia({
+      progressId: preparationId,
+      onProgress: (payload) => {
+        const mediaProgress = Math.max(
+          0,
+          Math.min(100, Number(payload.progress) || 0),
+        );
+        exportProgress.value = Math.round(
+          mediaProgress * (PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE / 100),
+        );
+        exportStatus.value = payload.status || '正在下载工程音视频...';
+      },
+    });
+    exportPreparedMediaProgress =
+      mediaPreparation.downloadedCount > 0
+        ? PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE
+        : 0;
+    exportProgress.value = exportPreparedMediaProgress;
+    exportStatus.value = '正在获取导出信息...';
     const projectSynced = await flushPendingProjectTemplateUpdate();
     if (!projectSynced) {
       throw new Error('工程信息同步失败，请稍后重试导出');
@@ -7654,8 +7728,6 @@ async function selectExportFile() {
       throw new Error('导出费用预览缺少有效积分');
     }
 
-    exportSelectedPath.value = outputPath;
-    exportSelectedDir.value = await dirname(outputPath);
     exportFingerprints.value = fingerprints;
     exportNeedDeduct.value = preview.needDeduct;
     exportPreviewCredit.value = Number.isFinite(exportCredit) ? exportCredit : 0;
@@ -7664,6 +7736,9 @@ async function selectExportFile() {
     exportModalVisible.value = true;
   } catch (error) {
     console.error('[export] failed to select output file:', error);
+    if (exportModalVisible.value && exportState.value === 'progress') {
+      exportStatus.value = error?.message || '准备导出失败';
+    }
     systemMessage.error(error?.message || '准备导出失败');
   } finally {
     exportPreparing.value = false;
@@ -7717,8 +7792,8 @@ async function openExportDirectory() {
 }
 
 function closeExportModal() {
-  if (exportRunning.value) {
-    systemMessage.info('导出进行中，请稍候');
+  if (exportRunning.value || exportPreparing.value) {
+    systemMessage.info(exportRunning.value ? '导出进行中，请稍候' : '正在准备导出，请稍候');
     return;
   }
 
@@ -7726,6 +7801,7 @@ function closeExportModal() {
   exportFingerprints.value = null;
   exportNeedDeduct.value = false;
   exportPreviewCredit.value = 0;
+  exportPreparedMediaProgress = 0;
   if (exportInterval) {
     clearInterval(exportInterval);
     exportInterval = null;
@@ -7750,6 +7826,7 @@ async function startExportProgress() {
   exportRunning.value = true;
   exportState.value = 'progress';
   resetExportProgress();
+  exportProgress.value = exportPreparedMediaProgress;
   exportStatus.value = '正在检查素材预处理状态...';
 
   const exportId = `composer-export-${Date.now()}`;
@@ -7761,17 +7838,17 @@ async function startExportProgress() {
     const preprocessResult = await ensureAllMaterialVideosPreprocessed(
       ({ current, total, progress }) => {
         exportProgress.value = Math.round(
-          Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
+          exportPreparedMediaProgress +
+            Math.min(1, Math.max(0, Number(progress) || 0)) * 10,
         );
         exportStatus.value = `正在预处理素材（${current}/${total}）`;
       },
     );
     const hasPreprocessing = preprocessResult.generatedCount > 0;
-    exportProgress.value = hasPreprocessing ? 10 : 0;
+    const composerStartProgress =
+      exportPreparedMediaProgress + (hasPreprocessing ? 10 : 0);
+    exportProgress.value = composerStartProgress;
     exportStatus.value = '正在准备导出...';
-
-    // Preparation can fail (expired URL/network). Do it before recording/deducting export.
-    await prepareCurrentProjectMedia();
 
     console.log('[export] recording project export before compose');
     const exportAllowed = await ensureProjectExportRecorded(
@@ -7793,9 +7870,10 @@ async function startExportProgress() {
         0,
         Math.min(100, Number(payload.progress) || 0),
       );
-      exportProgress.value = hasPreprocessing
-        ? Math.round(10 + composerProgress * 0.9)
-        : Math.round(composerProgress);
+      exportProgress.value = Math.round(
+        composerStartProgress +
+          composerProgress * ((100 - composerStartProgress) / 100),
+      );
       exportStatus.value = payload.status || exportStatus.value;
     });
 
@@ -11492,10 +11570,10 @@ onBeforeUnmount(() => {
                   <button
                     v-if="exportProgress < 100"
                     class="w-full py-2.5 bg-white/5 text-on-surface-variant text-sm font-bold rounded-lg hover:bg-white/10 hover:text-white transition-all"
-                    :disabled="exportRunning"
+                    :disabled="exportRunning || exportPreparing"
                     @click="closeExportModal"
                   >
-                    {{ exportRunning ? '导出中...' : '关闭' }}
+                    {{ exportRunning ? '导出中...' : exportPreparing ? '准备中...' : '关闭' }}
                   </button>
                   <template v-else>
                     <button

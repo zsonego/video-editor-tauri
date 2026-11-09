@@ -149,6 +149,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
   const selectedVideoSource = ref('');
   const selectedVideoOnlineOnly = ref(false);
   const selectedVideoDownloadLoading = ref(false);
+  let mediaProgressListener = null;
   const interviewAvatarStore = createInterviewAvatarStore({ storage: { getItem: () => null, setItem() {} } });
   const context = {
     DOMParser, computed, activeProjectDir, activeBackendProjectId, activeTemplateLocalInfo, activeTemplateSegments,
@@ -165,7 +166,16 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     interviewAvatarControllers: new Map(),
     interviewMediaWriteQueue: Promise.resolve(),
     projectAudioWriter: { flush },
-    invoke: async (command, args) => { writes.push({ command, args }); return invoke(command, args); },
+    PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT: 'project-media-preparation-progress',
+    listen: async (eventName, listener) => {
+      assert.equal(eventName, 'project-media-preparation-progress');
+      mediaProgressListener = listener;
+      return () => { mediaProgressListener = null; };
+    },
+    invoke: async (command, args) => {
+      writes.push({ command, args });
+      return invoke(command, args, (payload) => mediaProgressListener?.({ payload }));
+    },
     applyActiveProjectTemplateXml: (value) => { activeTemplateLocalInfo.value = { xmlContent: value }; },
     hydrateProjectAudioVolumes() {},
     stopNarrationAudioPreview() {},
@@ -285,6 +295,30 @@ test('preview/export media preparation waits for downloads and refreshes online 
   assert.equal(h.writes[0].command, 'prepare_project_audio');
   assert.equal(h.importSegments.value[1].videos[0].localPath, '/project/666/media/v1.mp4');
   assert.equal(h.narrationTimelineClips.value[0].options[0].audioUrl, '/project/666/media/a1.wav');
+});
+
+test('media preparation filters progress by operation and reports whether downloads consumed the 5% phase', async () => {
+  const progress = [];
+  const h = workspace({
+    content: filledXml,
+    invoke: async (_command, args, emitProgress) => {
+      emitProgress({ progressId: 'another-operation', progress: 90 });
+      emitProgress({
+        progressId: args.progressId,
+        progress: 50,
+        status: '正在下载工程音视频（1/2）',
+      });
+      return { xml: localXml, downloadedCount: 2 };
+    },
+  });
+  const result = await h.prepareCurrentProjectMedia({
+    progressId: 'preview-operation',
+    onProgress: (payload) => progress.push(payload),
+  });
+  assert.equal(h.writes[0].args.progressId, 'preview-operation');
+  assert.deepEqual(progress.map((payload) => payload.progress), [50]);
+  assert.equal(result.downloadedCount, 2);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, localXml);
 });
 
 test('preview/export rejects an unfinished avatar job before localizing media', async () => {

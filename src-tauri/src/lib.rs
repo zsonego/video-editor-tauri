@@ -128,12 +128,64 @@ async fn download_project_interview_video(
     .map_err(|error| error.to_string())?
 }
 
+const PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT: &str = "project-media-preparation-progress";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectMediaPreparationResponse {
+    xml: String,
+    downloaded_count: usize,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectMediaPreparationProgressPayload {
+    progress_id: String,
+    progress: u8,
+    status: String,
+    current: usize,
+    total: usize,
+    downloaded_bytes: u64,
+    total_bytes: Option<u64>,
+}
+
 #[tauri::command]
-async fn prepare_project_audio(project_dir: String) -> Result<String, String> {
-    // Keep the existing command name; preparation includes generated interview videos.
+async fn prepare_project_audio(
+    app: AppHandle,
+    project_dir: String,
+    progress_id: Option<String>,
+) -> Result<ProjectMediaPreparationResponse, String> {
+    // Keep the existing command name; preparation includes generated interview videos and online audio.
     let (_, root) = ensure_aicut_dirs()?;
+    let progress_id = progress_id.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
-        project_audio::prepare(&root, Path::new(&project_dir))
+        let event_app = app.clone();
+        let event_progress_id = progress_id.clone();
+        let result = project_audio::prepare_with_progress(
+            &root,
+            Path::new(&project_dir),
+            move |progress| {
+                if event_progress_id.is_empty() {
+                    return;
+                }
+                let _ = event_app.emit(
+                    PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT,
+                    ProjectMediaPreparationProgressPayload {
+                        progress_id: event_progress_id.clone(),
+                        progress: progress.progress,
+                        status: progress.status,
+                        current: progress.current,
+                        total: progress.total,
+                        downloaded_bytes: progress.downloaded_bytes,
+                        total_bytes: progress.total_bytes,
+                    },
+                );
+            },
+        )?;
+        Ok(ProjectMediaPreparationResponse {
+            xml: result.xml,
+            downloaded_count: result.downloaded_count,
+        })
     })
     .await
     .map_err(|error| error.to_string())?

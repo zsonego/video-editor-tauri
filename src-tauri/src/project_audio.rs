@@ -21,6 +21,29 @@ pub(super) static TEMPLATE_LOCK: Mutex<()> = Mutex::new(());
 static DOWNLOAD_LOCK: Mutex<()> = Mutex::new(());
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Clone, Debug)]
+pub(super) struct MediaPreparationProgress {
+    pub progress: u8,
+    pub status: String,
+    pub current: usize,
+    pub total: usize,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug)]
+pub(super) struct MediaPreparation {
+    pub xml: String,
+    pub downloaded_count: usize,
+}
+
+#[derive(Debug)]
+struct PendingMediaDownload {
+    url: String,
+    video: bool,
+    target: PathBuf,
+}
+
 #[derive(Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AudioPatch {
@@ -1030,12 +1053,7 @@ fn audio_filepaths(xml: &str) -> Result<Vec<(Range<usize>, String)>, String> {
     Ok(paths)
 }
 
-fn download_media(
-    client: &reqwest::blocking::Client,
-    media: &Path,
-    url: &str,
-    video: bool,
-) -> Result<PathBuf, String> {
+fn media_cache_path(media: &Path, url: &str, video: bool) -> Result<PathBuf, String> {
     let parsed = reqwest::Url::parse(url).map_err(|_| "媒体下载地址无效")?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("媒体下载仅支持 HTTP(S)".into());
@@ -1060,15 +1078,41 @@ fn download_media(
     };
     let kind = if video { "interview-video" } else { "audio" };
     let filename = format!("{kind}-{:x}.{extension}", Sha256::digest(url.as_bytes()));
-    let target = media.join(filename);
+    Ok(media.join(filename))
+}
+
+fn cached_media_path(target: &Path) -> Result<Option<PathBuf>, String> {
     if let Ok(metadata) = fs::symlink_metadata(&target) {
         if metadata.file_type().is_symlink() || !metadata.is_file() {
             return Err("媒体缓存路径无效".into());
         }
         if metadata.len() > 0 {
-            return Ok(target);
+            return Ok(Some(target.to_path_buf()));
         }
+        fs::remove_file(target).map_err(|error| error.to_string())?;
     }
+    Ok(None)
+}
+
+fn probe_media_length(client: &reqwest::blocking::Client, url: &str) -> Option<u64> {
+    client
+        .head(url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .content_length()
+        .filter(|length| *length > 0)
+}
+
+fn download_media(
+    client: &reqwest::blocking::Client,
+    target: &Path,
+    url: &str,
+    video: bool,
+    mut on_progress: impl FnMut(u64, Option<u64>),
+) -> Result<(PathBuf, u64), String> {
     let response = client
         .get(url)
         .send()
@@ -1094,25 +1138,41 @@ fn download_media(
     {
         return Err("媒体下载返回了错误页面".into());
     }
-    let temp = media.join(format!(
-        ".media-{}-{}.part",
-        std::process::id(),
-        TEMP_ID.fetch_add(1, Ordering::Relaxed)
-    ));
+    let temp = target
+        .parent()
+        .ok_or_else(|| "媒体缓存目录无效".to_string())?
+        .join(format!(
+            ".media-{}-{}.part",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ));
     let result = (|| {
         let mut file = fs::OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(&temp)
             .map_err(|error| error.to_string())?;
-        let bytes = std::io::copy(&mut response.take(max_size + 1), &mut file)
-            .map_err(|_| "媒体下载中断，请重试")?;
+        let mut source = response.take(max_size + 1);
+        let mut buffer = vec![0_u8; 256 * 1024];
+        let mut bytes = 0_u64;
+        loop {
+            let read_count = source
+                .read(&mut buffer)
+                .map_err(|_| "媒体下载中断，请重试")?;
+            if read_count == 0 {
+                break;
+            }
+            file.write_all(&buffer[..read_count])
+                .map_err(|_| "媒体文件写入失败")?;
+            bytes = bytes.saturating_add(read_count as u64);
+            on_progress(bytes, expected_length);
+        }
         if bytes == 0 || bytes > max_size || expected_length.is_some_and(|length| bytes != length) {
             return Err("媒体文件为空、下载不完整或超过允许大小".into());
         }
         file.sync_all().map_err(|error| error.to_string())?;
         fs::rename(&temp, &target).map_err(|error| error.to_string())?;
-        Ok(target)
+        Ok((target.to_path_buf(), bytes))
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);
@@ -1121,7 +1181,21 @@ fn download_media(
 }
 
 pub(super) fn prepare(project_root: &Path, project_dir: &Path) -> Result<String, String> {
-    prepare_media(project_root, project_dir, None, true)
+    prepare_media(project_root, project_dir, None, true, None).map(|result| result.xml)
+}
+
+pub(super) fn prepare_with_progress(
+    project_root: &Path,
+    project_dir: &Path,
+    mut on_progress: impl FnMut(MediaPreparationProgress),
+) -> Result<MediaPreparation, String> {
+    prepare_media(
+        project_root,
+        project_dir,
+        None,
+        true,
+        Some(&mut on_progress),
+    )
 }
 
 pub(super) fn prepare_interview_video(
@@ -1132,7 +1206,7 @@ pub(super) fn prepare_interview_video(
     if asset_id.trim().is_empty() {
         return Err("采访视频 asset-id 不能为空".into());
     }
-    prepare_media(project_root, project_dir, Some(asset_id), false)
+    prepare_media(project_root, project_dir, Some(asset_id), false, None).map(|result| result.xml)
 }
 
 fn prepare_media(
@@ -1140,7 +1214,8 @@ fn prepare_media(
     project_dir: &Path,
     video_asset_id: Option<&str>,
     include_audio: bool,
-) -> Result<String, String> {
+    mut on_progress: Option<&mut dyn FnMut(MediaPreparationProgress)>,
+) -> Result<MediaPreparation, String> {
     let _download_guard = DOWNLOAD_LOCK.lock().map_err(|error| error.to_string())?;
     let path = project_template(project_root, project_dir)?;
     let xml = {
@@ -1173,7 +1248,10 @@ fn prepare_media(
         }
     }
     if online.is_empty() {
-        return Ok(xml);
+        return Ok(MediaPreparation {
+            xml,
+            downloaded_count: 0,
+        });
     }
     let dir = path.parent().unwrap();
     let media = dir.join("media");
@@ -1188,11 +1266,104 @@ fn prepare_media(
         .build()
         .map_err(|error| error.to_string())?;
     let mut downloaded = HashMap::new();
+    let mut pending = Vec::new();
+    let mut online = online.into_iter().collect::<Vec<_>>();
+    online.sort_by(|left, right| left.0.cmp(&right.0));
     for (url, video) in online {
-        downloaded.insert(
-            url.clone(),
-            path_to_xml_filepath(download_media(&client, &media, &url, video)?),
-        );
+        let target = media_cache_path(&media, &url, video)?;
+        if let Some(path) = cached_media_path(&target)? {
+            downloaded.insert(url, path_to_xml_filepath(path));
+        } else {
+            pending.push(PendingMediaDownload { url, video, target });
+        }
+    }
+
+    let downloaded_count = pending.len();
+    let probed_lengths = if on_progress.is_some() {
+        pending
+            .iter()
+            .map(|task| probe_media_length(&client, &task.url))
+            .collect::<Vec<_>>()
+    } else {
+        vec![None; pending.len()]
+    };
+    let total_bytes = probed_lengths
+        .iter()
+        .copied()
+        .collect::<Option<Vec<_>>>()
+        .and_then(|lengths| {
+            lengths
+                .into_iter()
+                .try_fold(0_u64, |total, length| total.checked_add(length))
+        });
+    let total = pending.len();
+    let mut completed_bytes = 0_u64;
+    if total > 0 {
+        if let Some(report) = on_progress.as_mut() {
+            report(MediaPreparationProgress {
+                progress: 0,
+                status: format!("正在下载工程音视频（0/{total}）"),
+                current: 0,
+                total,
+                downloaded_bytes: 0,
+                total_bytes,
+            });
+        }
+    }
+    for (index, task) in pending.into_iter().enumerate() {
+        let completed_before = completed_bytes;
+        let probed_length = probed_lengths[index];
+        let mut last_progress = u8::MAX;
+        let (path, actual_bytes) = download_media(
+            &client,
+            &task.target,
+            &task.url,
+            task.video,
+            |current_bytes, response_length| {
+                let progress = if let Some(all_bytes) = total_bytes.filter(|bytes| *bytes > 0) {
+                    (((completed_before.saturating_add(current_bytes)).min(all_bytes) as f64
+                        / all_bytes as f64)
+                        * 100.0)
+                        .floor() as u8
+                } else {
+                    let file_fraction = response_length
+                        .or(probed_length)
+                        .filter(|bytes| *bytes > 0)
+                        .map(|bytes| (current_bytes.min(bytes) as f64 / bytes as f64).min(1.0))
+                        .unwrap_or(0.0);
+                    (((index as f64 + file_fraction) / total as f64) * 100.0).floor() as u8
+                }
+                .min(99);
+                if progress == last_progress {
+                    return;
+                }
+                last_progress = progress;
+                if let Some(report) = on_progress.as_mut() {
+                    report(MediaPreparationProgress {
+                        progress,
+                        status: format!("正在下载工程音视频（{}/{total}）", index + 1),
+                        current: index + 1,
+                        total,
+                        downloaded_bytes: completed_before.saturating_add(current_bytes),
+                        total_bytes,
+                    });
+                }
+            },
+        )?;
+        completed_bytes = completed_bytes.saturating_add(actual_bytes);
+        downloaded.insert(task.url, path_to_xml_filepath(path));
+    }
+    if total > 0 {
+        if let Some(report) = on_progress.as_mut() {
+            report(MediaPreparationProgress {
+                progress: 100,
+                status: "工程音视频下载完成".to_string(),
+                current: total,
+                total,
+                downloaded_bytes: completed_bytes,
+                total_bytes: total_bytes.or(Some(completed_bytes)),
+            });
+        }
     }
     // Re-read after I/O: keep any changes made while downloading, and only replace
     // URLs still selected. No changes to the downloaded/original template directory.
@@ -1239,7 +1410,10 @@ fn prepare_media(
         return Err("下载期间工程媒体地址发生变化，请重试".into());
     }
     save_media_xml(&path, &latest, &updated)?;
-    Ok(updated)
+    Ok(MediaPreparation {
+        xml: updated,
+        downloaded_count,
+    })
 }
 
 #[cfg(test)]
@@ -1818,6 +1992,66 @@ mod tests {
             fs::read_dir(fixture.project.join("media")).unwrap().count(),
             0
         );
+    }
+
+    #[test]
+    fn preparation_reports_streamed_progress_and_skips_the_phase_after_caching() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/bg.mp3", listener.local_addr().unwrap());
+        let fixture = Fixture::new(&XML.replace("bg.mp3", &url));
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut requests = Vec::new();
+            while requests.len() < 2 && std::time::Instant::now() < deadline {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut bytes = [0; 4096];
+                    let length = stream.read(&mut bytes).unwrap();
+                    let request = String::from_utf8_lossy(&bytes[..length])
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .to_string();
+                    if request.starts_with("HEAD ") {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 9\r\nConnection: close\r\n\r\n").unwrap();
+                    } else {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 9\r\nConnection: close\r\n\r\naudiotest").unwrap();
+                    }
+                    requests.push(request);
+                } else {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            requests
+        });
+
+        let mut progress = Vec::new();
+        let result = prepare_with_progress(&fixture.root, &fixture.project, |event| {
+            progress.push(event);
+        })
+        .unwrap();
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("HEAD /bg.mp3"));
+        assert!(requests[1].starts_with("GET /bg.mp3"));
+        assert_eq!(result.downloaded_count, 1);
+        assert_eq!(progress.first().unwrap().progress, 0);
+        assert_eq!(progress.last().unwrap().progress, 100);
+        assert_eq!(progress.last().unwrap().downloaded_bytes, 9);
+        assert_eq!(progress.last().unwrap().total_bytes, Some(9));
+        assert!(result.xml.contains("/media/audio-"));
+
+        let mut cached_progress = Vec::new();
+        let cached = prepare_with_progress(&fixture.root, &fixture.project, |event| {
+            cached_progress.push(event);
+        })
+        .unwrap();
+        assert_eq!(cached.downloaded_count, 0);
+        assert!(cached_progress.is_empty());
     }
 
     #[test]
