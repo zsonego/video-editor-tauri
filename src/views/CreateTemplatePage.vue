@@ -5118,7 +5118,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="field-grid">
               <div class="field">
-                <label>视频起点 <small>ms</small></label>
+                <label>音频起点 <small>ms</small></label>
                 <input
                   :value="selectedSpecialSegmentContext.segment.offset"
                   type="number"
@@ -5126,7 +5126,7 @@ onBeforeUnmount(() => {
                 />
               </div>
               <div class="field">
-                <label>视频时长 <small>ms</small></label>
+                <label>音频时长 <small>ms</small></label>
                 <input
                   :value="selectedSpecialSegmentContext.segment.duration"
                   type="number"
