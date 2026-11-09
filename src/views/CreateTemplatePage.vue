@@ -785,39 +785,56 @@ function showToast(message, type = 'success') {
   }, 3200);
 }
 
-function addSpecialSubSegment() {
+const specialAddMenuOpen = ref(false);
+
+// 音视频分段候选来自 PR 导出的 audioParts；旧模板没有该信息时退回整段。
+const specialAudioParts = computed(() => {
   const segment = selectedSpecialSegmentContext.value?.segment;
-  if (!segment) return;
-  const subSegments = selectedSpecialSubSegments.value;
-  const duration = Math.max(0, Number(segment.duration) || 0);
-  const sorted = [...subSegments].sort(
-    (left, right) => Number(left.start) - Number(right.start),
-  );
-  const gaps = [];
-  let cursor = 0;
-  sorted.forEach((subSegment) => {
-    const start = Math.max(0, Number(subSegment.start) || 0);
-    const end = Math.min(duration, Number(subSegment.end) || 0);
-    if (start > cursor) gaps.push([cursor, start]);
-    cursor = Math.max(cursor, end);
-  });
-  if (cursor < duration) gaps.push([cursor, duration]);
-  if (!gaps.length) {
-    showToast('当前 Segment 已经没有剩余时间可添加分段', 'warning');
-    return;
+  if (!segment) return [];
+  const parts = Array.isArray(segment.audioParts) ? segment.audioParts : [];
+  if (parts.length) {
+    return parts
+      .map((part) => ({
+        start: Math.max(0, Number(part.start) || 0),
+        end: Math.max(0, Number(part.end) || 0),
+      }))
+      .filter((part) => part.end > part.start);
   }
-  const [start, end] = gaps.sort(
-    (left, right) => right[1] - right[0] - (left[1] - left[0]),
-  )[0];
-  const { video } = specialGroupMediaAssets();
-  subSegments.push({
-    assetId: video?.id || '',
-    start,
-    end,
-    voiceOnly: false,
+  const duration = Math.max(0, Number(segment.duration) || 0);
+  return duration > 0 ? [{ start: 0, end: duration }] : [];
+});
+
+function toggleSpecialAddMenu() {
+  specialAddMenuOpen.value = !specialAddMenuOpen.value;
+}
+
+function isSpecialAudioPartAdded(part) {
+  return selectedSpecialSubSegments.value.some(
+    (subSegment) =>
+      Number(subSegment.start) === Number(part.start) &&
+      Number(subSegment.end) === Number(part.end) &&
+      subSegment.voiceOnly,
+  );
+}
+
+function addSpecialAudioPart(part) {
+  const { audio, video } = specialGroupMediaAssets();
+  selectedSpecialSubSegments.value.push({
+    assetId: audio?.id || video?.id || '',
+    start: Math.max(0, Number(part.start) || 0),
+    end: Math.max(0, Number(part.end) || 0),
+    voiceOnly: true,
   });
+  specialAddMenuOpen.value = false;
   showToast('已添加分段');
 }
+
+watch(
+  () => selectedSpecialSegmentContext.value?.segment,
+  () => {
+    specialAddMenuOpen.value = false;
+  },
+);
 
 function removeSpecialSubSegment(index) {
   const subSegments = selectedSpecialSubSegments.value;
@@ -5135,13 +5152,37 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div class="special-subsegment-toolbar">
-              <button
-                type="button"
-                class="button button-secondary special-add-subsegment"
-                @click="addSpecialSubSegment"
-              >
-                添加分段
-              </button>
+              <div class="special-add-subsegment-wrap">
+                <button
+                  type="button"
+                  class="button button-secondary special-add-subsegment"
+                  @click="toggleSpecialAddMenu"
+                >
+                  添加分段
+                </button>
+                <div
+                  v-if="specialAddMenuOpen"
+                  class="special-add-subsegment-menu"
+                >
+                  <button
+                    v-for="(part, index) in specialAudioParts"
+                    :key="`special-audio-part-${index}`"
+                    type="button"
+                    class="special-add-subsegment-option"
+                    :disabled="isSpecialAudioPartAdded(part)"
+                    @click="addSpecialAudioPart(part)"
+                  >
+                    <span>第 {{ index + 1 }} 段</span>
+                    <small>{{ part.start }} ~ {{ part.end }} ms</small>
+                  </button>
+                  <p
+                    v-if="!specialAudioParts.length"
+                    class="special-add-subsegment-empty"
+                  >
+                    没有可用的音频分段
+                  </p>
+                </div>
+              </div>
             </div>
             <div class="special-subsegment-list">
               <div
@@ -5217,7 +5258,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <p class="special-segment-hint">
-              默认不生成子分段。只有同一片段的音频不连续时，才会按各段音频分别生成子段。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
+              默认不生成子分段。点击“添加分段”可选择要分段的音频（第 1 段、第 2 段…）。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
             </p>
           </section>
 
@@ -10908,6 +10949,62 @@ button.sequence-track-clip.active {
   display: flex;
   justify-content: flex-end;
   margin-top: 10px;
+}
+
+.special-add-subsegment-wrap {
+  position: relative;
+}
+
+.special-add-subsegment-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  padding: 6px;
+  border: 1px solid #ddd8e2;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(40, 30, 50, 0.14);
+}
+
+.special-add-subsegment-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 7px 9px;
+  font-size: 12px;
+  color: #3f3548;
+  text-align: left;
+  cursor: pointer;
+}
+
+.special-add-subsegment-option:hover:not(:disabled) {
+  background: #f5eef9;
+}
+
+.special-add-subsegment-option:disabled {
+  color: #b3acbb;
+  cursor: not-allowed;
+}
+
+.special-add-subsegment-option small {
+  color: #8b8194;
+  font-size: 11px;
+}
+
+.special-add-subsegment-empty {
+  margin: 0;
+  padding: 8px;
+  font-size: 12px;
+  color: #8b8194;
 }
 
 .special-add-subsegment {

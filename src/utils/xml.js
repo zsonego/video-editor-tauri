@@ -148,6 +148,11 @@ export function buildXml(model, options = {}) {
             `                <subSegments asset-id="${attr(subSegment.assetId)}" start="${attr(n(subSegment.start))}" end="${attr(n(subSegment.end))}" voiceOnly="${subSegment.voiceOnly ? 'true' : 'false'}"></subSegments>`,
           );
         });
+        (segment.audioParts || []).forEach((part) => {
+          lines.push(
+            `                <audioParts start="${attr(n(part.start))}" end="${attr(n(part.end))}"></audioParts>`,
+          );
+        });
         lines.push('            </segments>');
       });
     }
@@ -366,6 +371,12 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
                 voiceOnly: subSegmentNode.getAttribute('voiceOnly') === 'true',
               };
             },
+          ),
+          audioParts: directChildren(segmentNode, 'audioParts').map(
+            (audioPartNode) => ({
+              start: n(audioPartNode.getAttribute('start')),
+              end: n(audioPartNode.getAttribute('end')),
+            }),
           ),
         }),
       );
