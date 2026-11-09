@@ -3584,19 +3584,23 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
 
   for (const segment of segments) {
     const state = getSegmentImportState(segment.id);
-    const specialAssetPaths = new Set();
-    const assets = segment.special
+    const specialVideoAssets = segment.special
       ? (segment.defaultAssets || []).filter((asset) => {
           const filepath = String(asset.filepath || '').trim();
           if (!filepath) return false;
-          const cleanPath = filepath.split('?')[0];
-          // 采访分组只展示视频素材；同一路径的音频/视频占位 asset 只保留一个。
-          if (!/\.(mp4|mov|m4v|avi)$/i.test(cleanPath)) return false;
-          const key = cleanPath.replace(/\\/g, '/').toLowerCase();
-          if (specialAssetPaths.has(key)) return false;
-          specialAssetPaths.add(key);
-          return true;
+          return /\.(mp4|mov|m4v|avi)$/i.test(filepath.split('?')[0]);
         })
+      : [];
+    // 采访分组按 <segments> 数量取代表视频：多个片段可能共用同一个视频文件，
+    // 不能再按 filepath 去重，否则 O1~O4 会被压成一条。
+    const specialSegmentCount = Number(segment.segmentCount) || 0;
+    const assets = segment.special
+      ? specialVideoAssets.slice(
+          0,
+          specialSegmentCount > 0
+            ? specialSegmentCount
+            : specialVideoAssets.length,
+        )
       : segment.defaultAssets || [];
     if ((state.videos.length > 0 && !(segment.special && refreshSpecial)) ||
         (!assets.length && !(segment.special && refreshSpecial))) {
@@ -8982,11 +8986,13 @@ function parseMediaAssetText(match, index, parentGroup = null) {
     getElementText(body, 'name') ||
     sourceId ||
     `素材 ${index + 1}`;
+  const segmentCount = Array.from(body.matchAll(/<segments\b/gi)).length;
 
   return {
     sourceId,
     name,
     special,
+    segmentCount,
     shot: getElementText(body, 'comment'),
     count: special ? 0 : defaultAssets.length,
     durationRange: formatMaterialDurationRange(
