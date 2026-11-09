@@ -3493,7 +3493,27 @@ function getVideoTimelineState(key) {
 async function createTemplateAssetVideo(asset, index, { interview = false } = {}) {
   if (interview) {
     const filepath = String(asset.filepath || '').trim();
-    const onlineOnly = /^https?:\/\//i.test(filepath);
+    const existingAssetIds = activeTemplateLocalInfo.value?.existingAssetIds;
+    const hasExistenceSnapshot = Array.isArray(existingAssetIds);
+    const exists =
+      !hasExistenceSnapshot || existingAssetIds.includes(String(asset.id || ''));
+    const cacheMode = String(activeTemplateLocalInfo.value?.cacheMode || '');
+    const supportsOnlineFallback = ['assets-online', 'row-online'].includes(cacheMode);
+    const isHttpUrl = /^https?:\/\//i.test(filepath);
+    const onlineOnly = isHttpUrl || (supportsOnlineFallback && !exists);
+    const cleanPath = filepath.split('?')[0];
+    const fileName = cleanPath.replace(/\\/g, '/').split('/').pop() || '';
+    const templateBucket = String(
+      activeTemplateLocalInfo.value?.templateBucket || '',
+    ).trim();
+    const templateId =
+      typeof activeTemplateId !== 'undefined'
+        ? String(activeTemplateId.value || '').trim()
+        : '';
+    const remoteObjectPath =
+      !isHttpUrl && onlineOnly && templateBucket && templateId && fileName
+        ? `${templateBucket}/${templateId}/${fileName}`
+        : '';
     const generatedInterview = !isTemplatePlaceholderVideoPath(filepath);
     const durationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
     return {
@@ -3501,14 +3521,14 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
       name: `采访视频 ${index + 1}`,
       duration: durationSeconds > 0 ? formatTimelineTick(durationSeconds) : '--',
       durationSeconds,
-      source: resolveTemplateVideoSource(filepath),
-      localPath: onlineOnly ? '' : resolveTemplateAssetPath(filepath),
+      source: isHttpUrl || exists ? resolveTemplateVideoSource(filepath) : '',
+      localPath: isHttpUrl || !exists ? '' : resolveTemplateAssetPath(filepath),
       assetId: asset.id || '',
       generatedInterview,
-      missing: false,
+      missing: !isHttpUrl && !exists,
       onlineOnly,
-      remoteFileName: '',
-      remoteObjectPath: '',
+      remoteFileName: !isHttpUrl && onlineOnly ? fileName : '',
+      remoteObjectPath,
       expiresAt: 0,
       downloadLoading: false,
     };
@@ -3564,8 +3584,19 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
 
   for (const segment of segments) {
     const state = getSegmentImportState(segment.id);
+    const specialAssetPaths = new Set();
     const assets = segment.special
-      ? (segment.defaultAssets || []).filter((asset) => String(asset.filepath || '').trim())
+      ? (segment.defaultAssets || []).filter((asset) => {
+          const filepath = String(asset.filepath || '').trim();
+          if (!filepath) return false;
+          const cleanPath = filepath.split('?')[0];
+          // 采访分组只展示视频素材；同一路径的音频/视频占位 asset 只保留一个。
+          if (!/\.(mp4|mov|m4v|avi)$/i.test(cleanPath)) return false;
+          const key = cleanPath.replace(/\\/g, '/').toLowerCase();
+          if (specialAssetPaths.has(key)) return false;
+          specialAssetPaths.add(key);
+          return true;
+        })
       : segment.defaultAssets || [];
     if ((state.videos.length > 0 && !(segment.special && refreshSpecial)) ||
         (!assets.length && !(segment.special && refreshSpecial))) {
