@@ -5,3 +5,9 @@ export function getTransitionEffects() {
     method: 'GET',
   });
 }
+
+export function getVideoBitrateOptions() {
+  return request('/system/dict/data/type/video_bitrate', {
+    method: 'GET',
+  });
+}

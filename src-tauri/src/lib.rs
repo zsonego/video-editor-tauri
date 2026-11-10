@@ -81,6 +81,16 @@ fn update_project_audio_tracks(
 }
 
 #[tauri::command]
+fn update_project_output_settings(
+    project_dir: String,
+    resolution: String,
+    video_bitrate: u64,
+) -> Result<String, String> {
+    let (_, root) = ensure_aicut_dirs()?;
+    project_audio::save_output_settings(&root, Path::new(&project_dir), &resolution, video_bitrate)
+}
+
+#[tauri::command]
 fn update_project_interview_media(
     project_dir: String,
     patch: project_audio::InterviewMediaPatch,
@@ -5413,6 +5423,128 @@ fn format_timestamp(timestamp_ms: u128) -> String {
         .unwrap_or_else(|| Local::now().format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
+fn write_project_output_element(
+    writer: &mut Writer<Vec<u8>>,
+    resolution: &str,
+    video_bitrate: u64,
+) -> Result<(), String> {
+    let bitrate = video_bitrate.to_string();
+    let mut output = BytesStart::new("output");
+    output.push_attribute(("video-bitrate", bitrate.as_str()));
+    output.push_attribute(("resolution", resolution));
+    writer
+        .write_event(XmlEvent::Empty(output))
+        .map_err(|error| error.to_string())
+}
+
+fn skip_xml_element_contents(reader: &mut Reader<&[u8]>, name: &[u8]) -> Result<(), String> {
+    let mut buffer = Vec::new();
+    let mut nested_depth = 0usize;
+    loop {
+        match reader
+            .read_event_into(&mut buffer)
+            .map_err(|error| error.to_string())?
+        {
+            XmlEvent::Start(element) if element.name().as_ref() == name => {
+                nested_depth += 1;
+            }
+            XmlEvent::End(element) if element.name().as_ref() == name => {
+                if nested_depth == 0 {
+                    return Ok(());
+                }
+                nested_depth -= 1;
+            }
+            XmlEvent::Eof => return Err("工程 output 节点未正确闭合".to_string()),
+            _ => {}
+        }
+        buffer.clear();
+    }
+}
+
+fn update_project_output_xml(
+    project_xml: &str,
+    resolution: &str,
+    video_bitrate: u64,
+) -> Result<String, String> {
+    if !matches!(resolution, "1920*1080" | "2560*1440" | "3840*2160") {
+        return Err("导出分辨率不受支持".to_string());
+    }
+    if video_bitrate == 0 || video_bitrate > 200_000_000 {
+        return Err("导出码率不受支持".to_string());
+    }
+
+    let mut reader = Reader::from_str(project_xml);
+    reader.config_mut().trim_text(false);
+    let mut writer = Writer::new(Vec::with_capacity(project_xml.len() + 96));
+    let mut buffer = Vec::new();
+    let mut depth = 0usize;
+    let mut project_content_depth = None;
+    let mut project_count = 0usize;
+
+    loop {
+        let event = reader
+            .read_event_into(&mut buffer)
+            .map_err(|error| format!("工程 XML 无效: {error}"))?;
+        match event {
+            XmlEvent::Start(element) if element.name().as_ref() == b"project" => {
+                if project_content_depth.is_some() || project_count > 0 {
+                    return Err("工程 XML 必须仅包含一个 project 节点".to_string());
+                }
+                writer
+                    .write_event(XmlEvent::Start(element))
+                    .map_err(|error| error.to_string())?;
+                depth += 1;
+                project_content_depth = Some(depth);
+                project_count += 1;
+                writer
+                    .write_event(XmlEvent::Text(BytesText::new("\n        ")))
+                    .map_err(|error| error.to_string())?;
+                write_project_output_element(&mut writer, resolution, video_bitrate)?;
+            }
+            XmlEvent::Empty(element) if element.name().as_ref() == b"project" => {
+                return Err("工程 project 节点不能为空".to_string());
+            }
+            XmlEvent::Start(element)
+                if element.name().as_ref() == b"output" && project_content_depth == Some(depth) =>
+            {
+                skip_xml_element_contents(&mut reader, b"output")?;
+            }
+            XmlEvent::Empty(element)
+                if element.name().as_ref() == b"output" && project_content_depth == Some(depth) => {
+            }
+            XmlEvent::End(element) if element.name().as_ref() == b"project" => {
+                depth = depth.saturating_sub(1);
+                writer
+                    .write_event(XmlEvent::End(element))
+                    .map_err(|error| error.to_string())?;
+                project_content_depth = None;
+            }
+            XmlEvent::Start(element) => {
+                writer
+                    .write_event(XmlEvent::Start(element))
+                    .map_err(|error| error.to_string())?;
+                depth += 1;
+            }
+            XmlEvent::End(element) => {
+                depth = depth.saturating_sub(1);
+                writer
+                    .write_event(XmlEvent::End(element))
+                    .map_err(|error| error.to_string())?;
+            }
+            XmlEvent::Eof => break,
+            event => writer
+                .write_event(event)
+                .map_err(|error| error.to_string())?,
+        }
+        buffer.clear();
+    }
+
+    if project_count != 1 || project_content_depth.is_some() {
+        return Err("工程 XML 缺少有效的 project 节点".to_string());
+    }
+    String::from_utf8(writer.into_inner()).map_err(|error| error.to_string())
+}
+
 fn generate_project_file_xml(
     template_xml: &str,
     project_id: &str,
@@ -10021,6 +10153,7 @@ pub fn run() {
             update_project_segment_prompt,
             update_project_one_click_beauty,
             update_project_audio_tracks,
+            update_project_output_settings,
             update_project_interview_media,
             update_project_interview_avatar,
             set_project_interview_mode,
@@ -10070,6 +10203,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inserts_and_replaces_project_output_as_the_first_project_child() {
+        let xml = r#"<?xml version="1.0"?><xmeml version="5"><project id="p">
+        <meta><status>0</status></meta>
+        <output video-bitrate="1" resolution="1920*1080"></output>
+        <clips />
+    </project></xmeml>"#;
+        let first = update_project_output_xml(xml, "3840*2160", 35_000_000).unwrap();
+        let output = r#"<output video-bitrate="35000000" resolution="3840*2160"/>"#;
+        assert_eq!(first.matches("<output").count(), 1);
+        assert!(first.contains(output));
+        assert!(first.find(output).unwrap() < first.find("<meta>").unwrap());
+        assert!(first.contains("<clips"));
+
+        let second = update_project_output_xml(&first, "2560*1440", 6_500_000).unwrap();
+        assert_eq!(second.matches("<output").count(), 1);
+        assert!(second.contains(r#"<output video-bitrate="6500000" resolution="2560*1440"/>"#));
+        assert!(!second.contains("35000000"));
+        assert!(update_project_output_xml(xml, "2048*1080", 5_000_000).is_err());
+        assert!(update_project_output_xml(xml, "1920*1080", 0).is_err());
+    }
 
     #[test]
     fn validates_downloaded_lut_identifiers_and_extensions() {

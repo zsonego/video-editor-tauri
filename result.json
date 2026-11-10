@@ -1,37 +1,66 @@
 {
-  "total": 2,
-  "rows": [
-    {
-      "lutId": 3,
-      "lid": "2",
-      "renterId": "-1",
-      "name": "222",
-      "description": null,
-      "fileName": "lut.cube",
-      "originalFilename": "大片质感.cube",
-      "fileUrl": "/api/aicut/file/download?bucket=aicutx&path=lut%2F3%2Flut.cube",
-      "status": 0,
-      "createBy": "admin",
-      "createTime": "2026-11-04T15:08:17.000+08:00",
-      "updateBy": "admin",
-      "updateTime": "2026-11-04T15:08:17.000+08:00"
-    },
-    {
-      "lutId": 2,
-      "lid": "2222",
-      "renterId": "-1",
-      "name": "1111",
-      "description": null,
-      "fileName": "lut.cube",
-      "originalFilename": "test.cube",
-      "fileUrl": "/api/aicut/file/download?bucket=aicutx&path=lut%2F2%2Flut.cube",
-      "status": 0,
-      "createBy": "admin",
-      "createTime": "2026-09-03T15:20:23.000+08:00",
-      "updateBy": "admin",
-      "updateTime": "2026-09-03T15:20:25.000+08:00"
-    }
-  ],
-  "code": 0,
-  "msg": "查询成功"
+	"msg": "操作成功",
+	"code": 0,
+	"data": [
+		{
+			"createBy": "admin",
+			"createTime": "2026-09-04 10:59:59",
+			"updateBy": null,
+			"updateTime": null,
+			"remark": "4K分辨率码率：高35Mbps/中20Mbps/低10Mbps",
+			"params": {
+				"@type": "java.util.HashMap"
+			},
+			"dictCode": 412,
+			"dictSort": 1,
+			"dictLabel": "4K",
+			"dictValue": "35,20,10",
+			"dictType": "video_bitrate",
+			"cssClass": "",
+			"listClass": "",
+			"isDefault": "N",
+			"status": "0",
+			"default": false
+		},
+		{
+			"createBy": "admin",
+			"createTime": "2026-09-04 10:59:59",
+			"updateBy": null,
+			"updateTime": null,
+			"remark": "2K分辨率码率：高20Mbps/中12Mbps/低6Mbps",
+			"params": {
+				"@type": "java.util.HashMap"
+			},
+			"dictCode": 413,
+			"dictSort": 2,
+			"dictLabel": "2K",
+			"dictValue": "16,10,6.5",
+			"dictType": "video_bitrate",
+			"cssClass": "",
+			"listClass": "",
+			"isDefault": "N",
+			"status": "0",
+			"default": false
+		},
+		{
+			"createBy": "admin",
+			"createTime": "2026-09-04 10:59:59",
+			"updateBy": null,
+			"updateTime": null,
+			"remark": "1080P分辨率码率：高12Mbps/中8Mbps/低4Mbps",
+			"params": {
+				"@type": "java.util.HashMap"
+			},
+			"dictCode": 414,
+			"dictSort": 3,
+			"dictLabel": "1080P",
+			"dictValue": "8,5,2.5",
+			"dictType": "video_bitrate",
+			"cssClass": "",
+			"listClass": "",
+			"isDefault": "N",
+			"status": "0",
+			"default": false
+		}
+	]
 }

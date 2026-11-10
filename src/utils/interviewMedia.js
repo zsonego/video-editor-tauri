@@ -33,7 +33,7 @@ export function hasMissingSpecialMediaAssetVideo(xmlContent, Parser = globalThis
       const assets = children(node, 'default-asset')
         .flatMap((defaultAsset) => children(defaultAsset, 'asset'));
       return assets.length === 0 || assets.some(
-        (asset) => isTemplatePlaceholderVideoPath(asset.getAttribute('filepath')),
+        (asset) => !String(asset.getAttribute('filepath') || '').trim(),
       );
     });
 }
@@ -93,4 +93,97 @@ export function getInterviewNarrationClips(recording) {
       id: optionId, label: name, audioText: name, audioUrl: clip.filepath,
     }] };
   });
+}
+
+// The special interview timeline is defined by segments/subSegments. A sub-segment's
+// start/end are relative to its parent segment, so the editor must place it at
+// segment@offset + subSegment@start/end instead of trusting recording clip times.
+export function getInterviewTimelineClips(xmlContent, Parser = globalThis.DOMParser) {
+  if (!xmlContent) return [];
+  const xml = new Parser().parseFromString(xmlContent, 'text/xml');
+  if (xml.querySelector('parsererror')) return [];
+
+  const template = xml.documentElement?.tagName?.toLowerCase() === 'template'
+    ? xml.documentElement
+    : Array.from(xml.getElementsByTagName('template'))[0];
+  if (!template) return [];
+
+  const tracks = children(template, 'tracks')[0];
+  const recording = children(tracks, 'track')
+    .find((track) => track.getAttribute('id') === 'recording');
+  const recordingByAssetId = new Map();
+  children(recording, 'clip').forEach((clip, xmlIndex) => {
+    const assetId = String(clip.getAttribute('id') || '').trim();
+    if (!assetId || recordingByAssetId.has(assetId)) return;
+    const volume = Number(clip.getAttribute('volumn'));
+    recordingByAssetId.set(assetId, {
+      xmlIndex,
+      narration: String(children(clip, 'narration')[0]?.textContent || '').trim(),
+      filepath: String(children(clip, 'filepath')[0]?.textContent || '').trim(),
+      volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : 100,
+    });
+  });
+
+  const clips = [];
+  const specialAssets = Array.from(template.getElementsByTagName('media-asset'))
+    .filter((asset) => isTrue(asset.getAttribute('special')));
+  specialAssets.forEach((asset, assetIndex) => {
+    const videoByAssetId = new Map();
+    children(asset, 'default-asset').flatMap((node) => children(node, 'asset'))
+      .forEach((video) => {
+        const assetId = String(video.getAttribute('id') || '').trim();
+        if (assetId && !videoByAssetId.has(assetId)) {
+          videoByAssetId.set(assetId, String(video.getAttribute('filepath') || '').trim());
+        }
+      });
+
+    children(asset, 'segments').forEach((segment, segmentIndex) => {
+      const offset = Number(segment.getAttribute('offset'));
+      if (!Number.isFinite(offset) || offset < 0) return;
+      children(segment, 'subSegments').forEach((subSegment, subSegmentIndex) => {
+        const start = Number(subSegment.getAttribute('start'));
+        const end = Number(subSegment.getAttribute('end'));
+        const voiceType = String(subSegment.getAttribute('voiceOnly') || '').trim().toLowerCase();
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
+            !['true', 'false'].includes(voiceType)) return;
+
+        const voiceOnly = voiceType === 'true';
+        const assetId = String(subSegment.getAttribute('asset-id') || '').trim();
+        const audio = voiceOnly ? recordingByAssetId.get(assetId) : null;
+        const filepath = voiceOnly ? audio?.filepath || '' : videoByAssetId.get(assetId) || '';
+        const id = `interview-clip-${assetIndex}-${segmentIndex}-${subSegmentIndex}`;
+        const optionId = `interview-audio-${assetIndex}-${segmentIndex}-${subSegmentIndex}`;
+        let filename = filepath.split('?')[0].replaceAll('\\', '/').split('/').pop() || '';
+        try { filename = decodeURIComponent(filename); } catch { /* Keep the encoded filename. */ }
+        const name = voiceOnly
+          ? audio?.narration || `采访音频 ${segmentIndex + 1}-${subSegmentIndex + 1}`
+          : filename || `采访视频 ${segmentIndex + 1}-${subSegmentIndex + 1}`;
+        const options = voiceOnly && filepath ? [{
+          id: optionId,
+          label: name,
+          audioText: name,
+          audioUrl: filepath,
+        }] : [];
+
+        clips.push({
+          id,
+          assetId,
+          voiceOnly,
+          mediaType: voiceOnly ? 'audio' : 'video',
+          startTimeMs: offset + start,
+          endTimeMs: offset + end,
+          filepath,
+          ...(audio ? { xmlIndex: audio.xmlIndex } : {}),
+          volume: audio?.volume ?? 100,
+          name,
+          selectable: voiceOnly && Boolean(audio),
+          volumeAdjustable: voiceOnly && Boolean(audio),
+          selectedOptionId: options[0]?.id || '',
+          options,
+          tone: voiceOnly ? 'source' : 'interview-video',
+        });
+      });
+    });
+  });
+  return clips;
 }

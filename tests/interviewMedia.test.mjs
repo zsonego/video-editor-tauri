@@ -8,6 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc';
 import {
   buildInterviewMediaPatch,
   getInterviewNarrationClips,
+  getInterviewTimelineClips,
   hasMissingSpecialMediaAssetVideo,
   hasSpecialMediaAsset,
   isTemplatePlaceholderVideoPath,
@@ -44,9 +45,9 @@ const localXml = filledXml.replace('https://media.example.test/v1.mp4?a=1&amp;b=
   .replace('https://media.example.test/a1.wav?a=1&amp;b=2', '/project/666/media/a1.wav')
   .replace('https://media.example.test/a2.wav', '/project/666/media/a2.wav');
 
-test('special media assets block preview and export until template placeholders are replaced', () => {
+test('special media assets only block preview and export when default asset paths are empty', () => {
   assert.equal(hasMissingSpecialMediaAssetVideo(xml, DOMParser), true);
-  assert.equal(hasMissingSpecialMediaAssetVideo(placeholderXml, DOMParser), true);
+  assert.equal(hasMissingSpecialMediaAssetVideo(placeholderXml, DOMParser), false);
   assert.equal(
     hasMissingSpecialMediaAssetVideo(
       placeholderXml.replaceAll(
@@ -55,7 +56,7 @@ test('special media assets block preview and export until template placeholders 
       ),
       DOMParser,
     ),
-    true,
+    false,
   );
   assert.equal(hasMissingSpecialMediaAssetVideo(filledXml, DOMParser), false);
   assert.equal(hasMissingSpecialMediaAssetVideo(localXml, DOMParser), false);
@@ -69,6 +70,13 @@ test('special media assets block preview and export until template placeholders 
   assert.equal(
     hasMissingSpecialMediaAssetVideo(
       '<template><media-asset special="true"><default-asset /></media-asset></template>',
+      DOMParser,
+    ),
+    true,
+  );
+  assert.equal(
+    hasMissingSpecialMediaAssetVideo(
+      '<template><media-asset special="true"><default-asset><asset filepath="   " /></default-asset></media-asset></template>',
       DOMParser,
     ),
     true,
@@ -122,6 +130,40 @@ test('only filled special XML audio clips appear with their existing absolute ti
   assert.equal(getInterviewNarrationClips(parseProjectAudioTracks(localXml, DOMParser).recording)[0].options[0].audioUrl, '/project/666/media/a1.wav');
 });
 
+test('every special subSegment appears on the interview timeline at offset plus its relative times', () => {
+  const clips = getInterviewTimelineClips(placeholderXml, DOMParser);
+  assert.deepEqual(
+    clips.map(({ assetId, voiceOnly, mediaType, startTimeMs, endTimeMs }) => ({
+      assetId, voiceOnly, mediaType, startTimeMs, endTimeMs,
+    })),
+    [
+      { assetId: 'a1', voiceOnly: true, mediaType: 'audio', startTimeMs: 79520, endTimeMs: 81400 },
+      { assetId: 'v1', voiceOnly: false, mediaType: 'video', startTimeMs: 81400, endTimeMs: 96600 },
+      { assetId: 'v2', voiceOnly: false, mediaType: 'video', startTimeMs: 128880, endTimeMs: 145440 },
+      { assetId: 'a2', voiceOnly: true, mediaType: 'audio', startTimeMs: 145440, endTimeMs: 151600 },
+    ],
+  );
+  assert.equal(clips[0].filepath, '');
+  assert.equal(clips[0].options.length, 0);
+  assert.equal(clips[1].filepath, 'template/assets/DN001.mp4');
+  assert.equal(clips[1].selectable, false);
+  assert.equal(clips[1].volumeAdjustable, false);
+  assert.equal(clips[3].volume, 40);
+});
+
+test('special timeline resolves filled audio and video resources without changing segment timing', () => {
+  const clips = getInterviewTimelineClips(filledXml, DOMParser);
+  assert.equal(clips.length, 4);
+  assert.equal(clips[0].options[0].audioUrl, 'https://media.example.test/a1.wav?a=1&b=2');
+  assert.equal(clips[1].filepath, 'https://media.example.test/v1.mp4?a=1&b=2');
+  assert.equal(clips[2].filepath, 'https://media.example.test/v2.mp4');
+  assert.equal(clips[3].options[0].audioUrl, 'https://media.example.test/a2.wav');
+  assert.deepEqual(
+    getInterviewTimelineClips('<template><media-asset><segments offset="100"><subSegments start="0" end="10" voiceOnly="false" /></segments></media-asset></template>', DOMParser),
+    [],
+  );
+});
+
 const source = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
 const script = compileScript(descriptor, { id: 'interview-media-test' });
@@ -161,7 +203,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     hasSpecialMediaAsset: (value) => hasSpecialMediaAsset(value, DOMParser),
     isTemplatePlaceholderVideoPath,
     buildInterviewMediaPatch: (value, id, result) => buildInterviewMediaPatch(value, id, result, DOMParser),
-    getInterviewNarrationClips,
+    getInterviewTimelineClips: (value) => getInterviewTimelineClips(value, DOMParser),
     interviewAvatarStore,
     interviewAvatarControllers: new Map(),
     interviewMediaWriteQueue: Promise.resolve(),
@@ -179,6 +221,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     applyActiveProjectTemplateXml: (value) => { activeTemplateLocalInfo.value = { xmlContent: value }; },
     hydrateProjectAudioVolumes() {},
     stopNarrationAudioPreview() {},
+    stopNarrationTrackPlayback() {},
     getSegmentImportState: (id) => state[id] || { videos: [] },
     isProjectImportedVideo: () => false,
     formatMaterialDurationRange: () => '--',
@@ -217,7 +260,7 @@ test('completed results save to the captured project and immediately expose inte
   const h = workspace();
   await h.initializeDefaultTemplateAssets();
   assert.equal(h.importSegments.value[1].videos.length, 0);
-  assert.equal(h.narrationTimelineClips.value.length, 0);
+  assert.equal(h.narrationTimelineClips.value.length, 4);
   await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
   assert.equal(h.writes[0].command, 'update_project_interview_media');
   assert.equal(h.writes[0].args.projectDir, '/project/666');
@@ -230,7 +273,7 @@ test('completed results save to the captured project and immediately expose inte
   assert.equal(videos[0].localPath, '');
   assert.equal(videos[0].remoteObjectPath, '');
   assert.equal(videos[0].generatedInterview, true);
-  assert.equal(h.narrationTimelineClips.value.length, 2);
+  assert.equal(h.narrationTimelineClips.value.length, 4);
 });
 
 test('template placeholder interview videos are visible before one-click import and all switch after completion', async () => {
@@ -268,7 +311,7 @@ test('reopening a filled interview project restores its audio and video without 
   const h = workspace({ content: filledXml });
   await h.initializeDefaultTemplateAssets();
   assert.equal(h.importSegments.value[1].videos.length, 2);
-  assert.equal(h.narrationTimelineClips.value.length, 2);
+  assert.equal(h.narrationTimelineClips.value.length, 4);
   assert.equal(h.writes.length, 0);
 });
 
