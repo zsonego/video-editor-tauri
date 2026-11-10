@@ -5109,19 +5109,45 @@ fn update_project_subtitles(
 }
 
 fn update_subtitle_default_inner(inner: &str, text: &str) -> String {
-    if let Some(default_start) = inner.find("<default>") {
-        let default_content_start = default_start + "<default>".len();
-        if let Some(relative_default_end) = inner[default_content_start..].find("</default>") {
-            let default_end = default_content_start + relative_default_end;
+    let escaped_text = escape_xml_text(text);
+    let mut search_start = 0usize;
+
+    while let Some(relative_start) = inner[search_start..].find("<default") {
+        let default_start = search_start + relative_start;
+        let after_name = inner[default_start + "<default".len()..].chars().next();
+        if !is_xml_name_boundary(after_name) {
+            search_start = default_start + "<default".len();
+            continue;
+        }
+
+        let Some(relative_tag_end) = inner[default_start..].find('>') else {
+            break;
+        };
+        let tag_end = default_start + relative_tag_end + 1;
+        let tag = &inner[default_start..tag_end];
+
+        if tag.trim_end().ends_with("/>") {
             return format!(
-                "{}{}{}",
-                &inner[..default_content_start],
-                escape_xml_text(text),
-                &inner[default_end..]
+                "{}<default>{}</default>{}",
+                &inner[..default_start],
+                escaped_text,
+                &inner[tag_end..]
             );
         }
+
+        if let Some(relative_close_start) = inner[tag_end..].find("</default>") {
+            let close_start = tag_end + relative_close_start;
+            return format!(
+                "{}{}{}",
+                &inner[..tag_end],
+                escaped_text,
+                &inner[close_start..]
+            );
+        }
+        break;
     }
-    format!("{inner}<default>{}</default>", escape_xml_text(text))
+
+    format!("{inner}<default>{escaped_text}</default>")
 }
 
 fn update_template_subtitle_default(
@@ -11121,6 +11147,36 @@ mod tests {
         assert!(updated_xml.contains("<default>新标题 &amp; 内容</default>"));
         assert!(updated_xml.contains("<default>其他标题</default>"));
         assert!(!updated_xml.contains("<default>默认标题</default>"));
+    }
+
+    #[test]
+    fn fills_empty_paired_and_self_closing_subtitle_defaults() {
+        for empty_default in ["<default />", "<default></default>"] {
+            let template_xml = format!(
+                r#"<template>
+        <clips id="clips">
+            <clip id="clip-a">
+                <subtitle id="subtitle-a">{empty_default}</subtitle>
+            </clip>
+        </clips>
+    </template>"#
+            );
+            let subtitle = TemplateSubtitle {
+                clip_id: "clip-a".to_string(),
+                id: "subtitle-a".to_string(),
+                subtitle_type: None,
+                absolute_start_time: None,
+                duration: None,
+            };
+
+            let updated_xml =
+                update_template_subtitle_default(&template_xml, &subtitle, "你好 & 欢迎")
+                    .expect("updated template xml");
+
+            assert!(updated_xml.contains("<default>你好 &amp; 欢迎</default>"));
+            assert_eq!(updated_xml.matches("<default").count(), 1);
+            assert!(!updated_xml.contains("<default />"));
+        }
     }
 
     #[test]
