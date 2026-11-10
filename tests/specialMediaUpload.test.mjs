@@ -27,14 +27,14 @@ const functionSource = (name) => {
   assert.ok(node, `missing component function: ${name}`);
   return code.slice(node.start, node.end);
 };
-const functions = ['isSpecialMediaAssetUploading', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
+const functions = ['isSpecialMediaAssetUploading', 'uploadSpecialMediaSourceToBos', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
 const parsers = runInNewContext(`
   ${['parseMediaAssetElement', 'parseTemplateSegments', 'parseTemplateSegmentsFromText', 'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue'].map(functionSource).join('\n')}
   ({ parseTemplateSegments, parseTemplateSegmentsFromText });
 `, { DOMParser, formatMaterialDurationRange: () => '--' });
 
-const returnedUrl = 'https://bos.example.test/download.mp4';
 const selectedFileSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const returnedUrl = 'https://bos.example.test/download.mp4';
 const completedResult = { result: 0, description: 'ok', data: { status: 'completed', task_id: 'video-task', segments: [] } };
 const interviewXml = `<xmeml><template>
   <media-asset id="xml-interview" name="普通分类" />
@@ -47,7 +47,7 @@ function harness({
   picker = async () => '/tmp/test-video.mp4',
   hash = async () => selectedFileSha256,
   upload = async () => ({}),
-  download = async () => ({ code: 0, data: { url: returnedUrl, expiration: '2026-10-26T18:04:11+08:00' } }),
+  download = async () => ({ code: 0, data: { url: returnedUrl } }),
   submit = async () => ({ code: 0, data: { taskId: 'video-task' } }),
   status = async () => completedResult,
   applyResult = async () => {},
@@ -145,18 +145,17 @@ const buttonHtml = (bindings) => renderToString(createSSRApp({
   render: renderButton,
 }));
 
-test('upload button is disabled and spinning until upload settles; duplicate clicks are ignored', async () => {
+test('import button is disabled and spinning until the cache query settles; duplicate clicks are ignored', async () => {
   let finish;
   let started;
   const pending = new Promise((resolve) => { finish = resolve; });
   const entered = new Promise((resolve) => { started = resolve; });
-  const bindings = harness({ upload: () => { started(); return pending; } });
+  const bindings = harness({ status: () => { started(); return pending; } });
   const busy = computed(() => bindings.isSpecialMediaAssetUploading(segment));
   assert.equal(busy.value, false);
   const task = bindings.uploadSpecialMediaAsset(segment);
   await entered;
   assert.equal(busy.value, true);
-  assert.equal(bindings.downloadPaths.length, 0);
   assert.equal(bindings.isSpecialMediaAssetUploading({ ...segment, id: 'other' }), false);
   const uploading = await buttonHtml(bindings);
   assert.match(uploading, /<button[^>]*\sdisabled(?:[\s>])/);
@@ -167,13 +166,11 @@ test('upload button is disabled and spinning until upload settles; duplicate cli
 
   await bindings.uploadSpecialMediaAsset(segment);
   assert.equal(bindings.pickCount, 1);
-  assert.equal(bindings.uploadCount, 1);
-  finish({});
+  assert.equal(bindings.submissions.length, 1);
+  assert.deepEqual(bindings.statusCalls, ['video-task']);
+  finish(completedResult);
   await task;
   assert.equal(busy.value, false);
-  assert.deepEqual(bindings.downloadPaths, [
-    Buffer.from('test-video/test-tenant/test-project/tmp/test.mp4', 'utf8').toString('base64url'),
-  ]);
   assert.deepEqual(bindings.logs, [[completedResult]]);
   const idle = await buttonHtml(bindings);
   assert.doesNotMatch(idle, /<button[^>]*\sdisabled(?:[\s>])/);
@@ -181,49 +178,28 @@ test('upload button is disabled and spinning until upload settles; duplicate cli
   assert.match(idle, /一键导入/);
 });
 
-test('cancelled file selection and failed uploads always restore the button', async () => {
+test('cancelled file selection and failed hashing always restore the button', async () => {
   const cancelled = harness({ picker: async () => '' });
   await cancelled.uploadSpecialMediaAsset(segment);
   assert.equal(cancelled.isSpecialMediaAssetUploading(segment), false);
-  assert.equal(cancelled.uploadCount, 0);
-  assert.equal(cancelled.downloadPaths.length, 0);
+  assert.equal(cancelled.submissions.length, 0);
   assert.equal(cancelled.errors.length, 0);
 
-  const failed = harness({ upload: async () => { throw new Error('upload failed'); } });
+  const failed = harness({ hash: async () => { throw new Error('hash failed'); } });
   await failed.uploadSpecialMediaAsset(segment);
   assert.equal(failed.isSpecialMediaAssetUploading(segment), false);
-  assert.deepEqual(failed.errors, ['upload failed']);
-  assert.equal(failed.downloadPaths.length, 0);
+  assert.deepEqual(failed.errors, ['hash failed']);
+  assert.equal(failed.submissions.length, 0);
   assert.equal(failed.logs.length, 0);
   assert.doesNotMatch(await buttonHtml(failed), /<button[^>]*\sdisabled(?:[\s>])/);
 });
 
-test('the button stays busy until the uploaded video download URL is fetched', async () => {
-  let finish;
-  let started;
-  const pending = new Promise((resolve) => { finish = resolve; });
-  const entered = new Promise((resolve) => { started = resolve; });
-  const bindings = harness({ download: () => { started(); return pending; } });
-  const task = bindings.uploadSpecialMediaAsset(segment);
-  await entered;
-  assert.equal(bindings.uploadCount, 1);
-  assert.equal(bindings.downloadPaths.length, 1);
-  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
-  assert.equal(bindings.logs.length, 0);
-  // Only data.url is required for this flow; expiration is not consumed or saved.
-  finish({ code: 0, data: { url: returnedUrl } });
-  await task;
-  assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
-  assert.deepEqual(bindings.logs, [[completedResult]]);
-});
-
-test('uploaded URL and current project XML produce the exact video-submit payload', async () => {
+test('file hash and current project XML produce a video-submit payload without videoUrl', async () => {
   const bindings = harness({ projectId: '666' });
   const before = bindings.activeTemplateLocalInfo.value.xmlContent;
   await bindings.uploadSpecialMediaAsset(segment);
   assert.deepEqual(bindings.submissions, [{
     projectId: 666,
-    videoUrl: returnedUrl,
     fileSha256: selectedFileSha256,
     language: 'zh',
     genDigitalAvatar: false,
@@ -234,6 +210,8 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
       { order: 2, duration: 10000, prompt: '第二个问题', subSegments: [{ start: 10000, end: 20000, voiceOnly: false }] },
     ],
   }]);
+  assert.equal(bindings.uploadCount, 0);
+  assert.deepEqual(bindings.downloadPaths, []);
   assert.deepEqual(bindings.statusCalls, ['video-task']);
   assert.deepEqual(bindings.hashPaths, ['/tmp/test-video.mp4']);
   assert.equal(bindings.appliedResults.length, 1);
@@ -246,6 +224,49 @@ test('uploaded URL and current project XML produce the exact video-submit payloa
   assert.equal(bindings.activeTemplateLocalInfo.value.xmlContent, before);
 });
 
+test('code 1 uploads to BOS, resubmits with videoUrl, then starts status polling', async () => {
+  let submitCount = 0;
+  const bindings = harness({
+    projectId: '666',
+    submit: async () => {
+      submitCount += 1;
+      if (submitCount === 1) {
+        return {
+          code: 1,
+          msg: '未找到 file_sha256 对应的有效原文件，请先上传文件到桶等可下载位置并提供 video_url',
+          data: {},
+        };
+      }
+      return { code: 0, data: { taskId: 'uploaded-video-task' } };
+    },
+  });
+  await bindings.uploadSpecialMediaAsset(segment);
+  assert.equal(bindings.uploadCount, 1);
+  assert.deepEqual(bindings.downloadPaths, [
+    Buffer.from('test-video/test-tenant/666/tmp/test.mp4', 'utf8').toString('base64url'),
+  ]);
+  assert.equal(bindings.submissions.length, 2);
+  assert.equal(Object.hasOwn(bindings.submissions[0], 'videoUrl'), false);
+  assert.deepEqual(bindings.submissions[1], {
+    ...bindings.submissions[0],
+    videoUrl: returnedUrl,
+  });
+  assert.deepEqual(bindings.statusCalls, ['uploaded-video-task']);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
+});
+
+test('code 1 upload failure stops before the second submit and status query', async () => {
+  const bindings = harness({
+    submit: async () => ({ code: 1, data: {} }),
+    upload: async () => { throw new Error('upload failed'); },
+  });
+  await bindings.uploadSpecialMediaAsset(segment);
+  assert.equal(bindings.uploadCount, 1);
+  assert.equal(bindings.submissions.length, 1);
+  assert.equal(bindings.statusCalls.length, 0);
+  assert.deepEqual(bindings.errors, ['upload failed']);
+});
+
 test('file SHA-256 is normalized to lowercase and must contain exactly 64 hexadecimal characters', async () => {
   const uppercase = harness({ hash: async () => selectedFileSha256.toUpperCase() });
   await uppercase.uploadSpecialMediaAsset(segment);
@@ -254,7 +275,6 @@ test('file SHA-256 is normalized to lowercase and must contain exactly 64 hexade
   const invalid = harness({ hash: async () => 'not-a-sha256' });
   await invalid.uploadSpecialMediaAsset(segment);
   assert.deepEqual(invalid.errors, ['上传视频的 SHA-256 计算结果无效']);
-  assert.equal(invalid.uploadCount, 0);
   assert.equal(invalid.submissions.length, 0);
 });
 
@@ -281,7 +301,9 @@ test('the button remains disabled through submit and status polling until comple
   const entered = new Promise((resolve) => { started = resolve; });
   let count = 0;
   const bindings = harness({ status: async () => {
-    if (++count === 1) return { result: 0, data: { status: 'processing' } };
+    if (++count === 1) {
+      return { result: 0, data: { status: 'processing', current_stage: 'cache_restore', cache_hit: false } };
+    }
     started();
     return pending;
   } });
@@ -312,23 +334,21 @@ for (const [name, options, message] of [
     assert.ok(bindings.errors[0].includes(message));
     assert.equal(bindings.logs.length, 0);
     if (name !== 'failed task') assert.equal(bindings.statusCalls.length, 0);
-    if (name === 'missing template segments') assert.equal(bindings.uploadCount, 0);
   });
 }
 
-test('switching projects during upload does not submit the URL to either project', async () => {
+test('switching projects while hashing does not submit a cache query to either project', async () => {
   let finish;
   let started;
   const entered = new Promise((resolve) => { started = resolve; });
   const pending = new Promise((resolve) => { finish = resolve; });
-  const bindings = harness({ upload: () => { started(); return pending; } });
+  const bindings = harness({ hash: () => { started(); return pending; } });
   const task = bindings.uploadSpecialMediaAsset(segment);
   await entered;
   bindings.activeBackendProjectId.value = 'another-project';
-  finish({});
+  finish(selectedFileSha256);
   await task;
   assert.equal(bindings.submissions.length, 0);
-  assert.equal(bindings.downloadPaths.length, 0);
   assert.equal(bindings.logs.length, 0);
   assert.equal(bindings.errors.length, 0);
   assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
@@ -354,7 +374,7 @@ test('leaving the page cancels polling and ignores a late completed response', a
 test('an older cancelled operation cannot clear the loading flag of a newer operation', async () => {
   const finishes = [];
   const entered = [];
-  const bindings = harness({ upload: () => new Promise((resolve) => { finishes.push(resolve); entered.shift()?.(); }) });
+  const bindings = harness({ hash: () => new Promise((resolve) => { finishes.push(resolve); entered.shift()?.(); }) });
   const firstReady = new Promise((resolve) => entered.push(resolve));
   const first = bindings.uploadSpecialMediaAsset(segment);
   await firstReady;
@@ -362,30 +382,14 @@ test('an older cancelled operation cannot clear the loading flag of a newer oper
   const secondReady = new Promise((resolve) => entered.push(resolve));
   const second = bindings.uploadSpecialMediaAsset(segment);
   await secondReady;
-  finishes[0]({});
+  finishes[0](selectedFileSha256);
   await first;
   assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
-  finishes[1]({});
+  finishes[1](selectedFileSha256);
   await second;
   assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
   assert.deepEqual(bindings.logs, [[completedResult]]);
 });
-
-for (const [name, download, message] of [
-  ['business failure', async () => ({ code: 403, msg: 'download denied' }), 'download denied'],
-  ['missing URL', async () => ({ code: 0, data: { expiration: '2026-10-26T18:04:11+08:00' } }), '视频下载接口未返回地址'],
-  ['network error', async () => { throw new Error('network failed'); }, 'network failed'],
-]) {
-  test(`download URL ${name} restores the button and does not print the object path`, async () => {
-    const bindings = harness({ download });
-    await bindings.uploadSpecialMediaAsset(segment);
-    assert.equal(bindings.uploadCount, 1);
-    assert.equal(bindings.downloadPaths.length, 1);
-    assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
-    assert.deepEqual(bindings.errors, [message]);
-    assert.equal(bindings.logs.length, 0);
-  });
-}
 
 test('read-only projects remain disabled without starting an upload', async () => {
   const bindings = harness();
@@ -396,7 +400,7 @@ test('read-only projects remain disabled without starting an upload', async () =
   assert.match(await buttonHtml(bindings), /<button[^>]*\sdisabled(?:[\s>])/);
 });
 
-test('only special=true uses the BOS upload action; hidden alone no longer does', async () => {
+test('only special=true uses the hash-only cache action; hidden alone no longer does', async () => {
   const bindings = harness({ picker: async () => '' });
   const legacy = { id: 'legacy', hidden: true };
   const normal = { id: 'normal', hidden: true, special: false };

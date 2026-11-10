@@ -134,6 +134,7 @@ function harness({
     },
     hydrateProjectAudioVolumes: () => { hydrationCalls += 1; },
     stopNarrationAudioPreview: () => { audioStopCalls += 1; },
+    stopNarrationTrackPlayback: () => { trackStopCalls += 1; },
     refreshInterviewVideoAssets: async (projectXml, projectDir) => {
       refreshes.push([projectXml, projectDir]);
       await refresh(projectXml, projectDir);
@@ -156,6 +157,7 @@ function harness({
   let flushCalls = 0;
   let hydrationCalls = 0;
   let audioStopCalls = 0;
+  let trackStopCalls = 0;
   let diskXml = initialXml;
   const directChildren = (node, name) => [...node.children].filter((child) => child.tagName === name);
   const parseXml = (content) => new Parser().parseFromString(content, 'text/xml');
@@ -221,6 +223,7 @@ function harness({
     get flushCalls() { return flushCalls; },
     get hydrationCalls() { return hydrationCalls; },
     get audioStopCalls() { return audioStopCalls; },
+    get trackStopCalls() { return trackStopCalls; },
     get diskXml() { return diskXml; },
     media(id) {
       const doc = parseXml(context.activeTemplateLocalInfo.value.xmlContent);

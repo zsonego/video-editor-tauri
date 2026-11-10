@@ -606,6 +606,40 @@ pub(super) fn save_patch(
     Ok(updated)
 }
 
+pub(super) fn save_output_settings(
+    project_root: &Path,
+    project_dir: &Path,
+    resolution: &str,
+    video_bitrate: u64,
+) -> Result<String, String> {
+    let _guard = TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
+    let template_path = project_template(project_root, project_dir)?;
+    let dir = template_path.parent().ok_or("工程目录无效")?;
+    let requested_path = dir.join("projectFile.xml");
+    let metadata = fs::symlink_metadata(&requested_path).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() {
+        return Err("工程 projectFile.xml 不能是符号链接".into());
+    }
+    let path = fs::canonicalize(&requested_path).map_err(|error| error.to_string())?;
+    if path.parent() != Some(dir) || !path.is_file() {
+        return Err("工程 projectFile.xml 路径无效".into());
+    }
+
+    let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let updated = super::update_project_output_xml(&xml, resolution, video_bitrate)?;
+    if updated != xml {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .map_err(|error| format!("打开工程导出参数文件失败: {error}"))?;
+        file.write_all(updated.as_bytes())
+            .and_then(|_| file.sync_all())
+            .map_err(|error| format!("保存工程导出参数失败: {error}"))?;
+    }
+    Ok(updated)
+}
+
 fn special_media_assets(root: &Element) -> Vec<&Element> {
     root.children
         .iter()
@@ -2165,6 +2199,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.base);
         }
+    }
+
+    #[test]
+    fn saves_output_settings_only_to_the_project_file() {
+        let fixture = Fixture::new(XML);
+        let project = super::super::generate_project_file_xml(XML, "project-test", 0).unwrap();
+        fs::write(fixture.project.join("projectFile.xml"), project).unwrap();
+
+        let updated =
+            save_output_settings(&fixture.root, &fixture.project, "1920*1080", 5_000_000).unwrap();
+        assert!(updated.contains(r#"<output video-bitrate="5000000" resolution="1920*1080"/>"#));
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap(),
+            updated
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.project.join("template.xml")).unwrap(),
+            XML
+        );
     }
 
     #[test]

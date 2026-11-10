@@ -48,6 +48,7 @@ import {
   getTemplates,
 } from '../api/template';
 import { getBosDownloadUrl, getUploadCredential } from '../api/file';
+import { getVideoBitrateOptions } from '../api/dict';
 import { encodeBase64Url } from '../config/windowsRuntime';
 import { systemMessage } from '../utils/message';
 import { canUseTemplateFactory } from '../utils/permissions';
@@ -74,7 +75,7 @@ import { createInterviewAvatarStore } from '../utils/interviewAvatarState';
 import { renameCachedProjectTemplate } from '../utils/projectTitle';
 import {
   buildInterviewMediaPatch,
-  getInterviewNarrationClips,
+  getInterviewTimelineClips,
   hasMissingSpecialMediaAssetVideo,
   hasSpecialMediaAsset,
   isTemplatePlaceholderVideoPath,
@@ -86,6 +87,11 @@ import {
   parseProjectAudioTracks,
   restoreNarrationAudio,
 } from '../utils/projectAudio';
+import { createTimedMediaTrackPlayer } from '../utils/timedMediaTrack';
+import {
+  DEFAULT_VIDEO_EXPORT_OPTION,
+  parseVideoExportDictionary,
+} from '../utils/videoExportOptions';
 import {
   ensureBeautyLutReady,
   ensureLutReady,
@@ -279,6 +285,8 @@ const narrationAudioPreviewKey = ref('');
 let narrationAudioPreviewPlayer = null;
 let narrationAudioPreviewClipId = '';
 let narrationAudioPreviewGeneration = 0;
+const narrationTrackPlaying = ref(false);
+let narrationTrackPlayer = null;
 const activeProjectExported = ref(false);
 const activeProjectHasPaid = ref(false);
 const projectCopying = ref(false);
@@ -462,6 +470,7 @@ function getSelectedNarrationAudio(clipId) {
 
 function selectNarrationAudio(clipId, option) {
   if (projectAudioControlsLocked.value) return;
+  stopNarrationTrackPlayback();
   stopNarrationAudioPreview();
   narrationAudioSelections[clipId] = option.id;
   activeAudioDropdownClipId.value = '';
@@ -491,13 +500,15 @@ function stopNarrationAudioPreview() {
 }
 
 function syncNarrationAudioPreviewVolume() {
-  if (!narrationAudioPreviewPlayer) return;
-  const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
-  const clipVolume = Number(trackVolumes[narrationAudioPreviewClipId] ?? 100);
-  narrationAudioPreviewPlayer.volume = Math.max(
-    0,
-    Math.min(1, (rowVolume * clipVolume) / 10000),
-  );
+  if (narrationAudioPreviewPlayer) {
+    const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
+    const clipVolume = Number(trackVolumes[narrationAudioPreviewClipId] ?? 100);
+    narrationAudioPreviewPlayer.volume = Math.max(
+      0,
+      Math.min(1, (rowVolume * clipVolume) / 10000),
+    );
+  }
+  narrationTrackPlayer?.syncVolume();
 }
 
 async function toggleNarrationAudioPreview(clipId, option) {
@@ -507,6 +518,7 @@ async function toggleNarrationAudioPreview(clipId, option) {
     stopNarrationAudioPreview();
     return;
   }
+  stopNarrationTrackPlayback();
   stopNarrationAudioPreview();
   const generation = narrationAudioPreviewGeneration;
   const source = /^https?:\/\//i.test(option.audioUrl)
@@ -533,6 +545,94 @@ async function toggleNarrationAudioPreview(clipId, option) {
   } catch {
     onError();
   }
+}
+
+function getNarrationTrackClipSource(clip) {
+  const rawSource = clip?.mediaType === 'video' || clip?.voiceOnly === false
+    ? clip.filepath
+    : getSelectedNarrationAudio(clip?.id)?.audioUrl || clip?.filepath;
+  const source = String(rawSource || '').trim();
+  if (!source) return '';
+  return /^(?:https?:|blob:|data:|asset:)/i.test(source)
+    ? source
+    : resolveTemplateVideoSource(source);
+}
+
+function getNarrationTrackClipVolume(clip) {
+  const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
+  if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
+    return Math.max(0, Math.min(1, rowVolume / 100));
+  }
+  const clipVolume = Number(trackVolumes[clip?.id] ?? clip?.volume ?? 100);
+  return Math.max(0, Math.min(1, (rowVolume * clipVolume) / 10000));
+}
+
+function createNarrationTrackMedia(clip) {
+  if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    return video;
+  }
+  return new Audio();
+}
+
+function getNarrationTrackPlayer() {
+  if (narrationTrackPlayer) return narrationTrackPlayer;
+  narrationTrackPlayer = createTimedMediaTrackPlayer({
+    createMedia: createNarrationTrackMedia,
+    requestFrame: (callback) => window.requestAnimationFrame(callback),
+    cancelFrame: (frame) => window.cancelAnimationFrame(frame),
+    now: () => performance.now(),
+    getVolume: getNarrationTrackClipVolume,
+    onTime: (seconds) => {
+      audioTimelinePlayheadTime.value = Math.max(
+        0,
+        Math.min(audioTimelineDuration.value, Number(seconds) || 0),
+      );
+    },
+    onPlayingChange: (playing) => {
+      narrationTrackPlaying.value = playing;
+    },
+    onError: (error) => {
+      systemMessage.error(error?.message || '旁白轨道播放失败');
+    },
+  });
+  return narrationTrackPlayer;
+}
+
+function stopNarrationTrackPlayback() {
+  narrationTrackPlayer?.stop();
+  narrationTrackPlaying.value = false;
+}
+
+async function toggleNarrationTrackPlayback() {
+  if (narrationTrackPlaying.value) {
+    stopNarrationTrackPlayback();
+    return;
+  }
+  if (!narrationTrackHasPlayableMedia.value) {
+    systemMessage.error('当前旁白轨道暂无可播放的音视频');
+    return;
+  }
+
+  stopNarrationAudioPreview();
+  mainVideoRef.value?.pause?.();
+  videoTransformerRef.value?.pause?.();
+  modalVideoRef.value?.pause?.();
+  updatePlayerControls();
+
+  const durationMs = activeTemplateDurationMs.value;
+  let startTimeMs = Math.max(0, Number(audioTimelinePlayheadTime.value) || 0) * 1000;
+  if (startTimeMs >= durationMs - 1) {
+    startTimeMs = 0;
+    audioTimelinePlayheadTime.value = 0;
+  }
+  await getNarrationTrackPlayer().play({
+    clips: narrationTrackPlaybackClips.value,
+    startTimeMs,
+    durationMs,
+  });
 }
 
 function toggleTrackVolumePopup(trackId, event) {
@@ -717,6 +817,25 @@ const exportPreparing = ref(false);
 const exportFingerprints = ref(null);
 const exportNeedDeduct = ref(false);
 const exportPreviewCredit = ref(0);
+const exportVideoResolutionOptions = ref([DEFAULT_VIDEO_EXPORT_OPTION]);
+const selectedExportResolutionCode = ref(DEFAULT_VIDEO_EXPORT_OPTION.code);
+const selectedExportBitrateKey = ref(DEFAULT_VIDEO_EXPORT_OPTION.bitrates[0].key);
+const exportVideoOptionsLoading = ref(false);
+const exportVideoOptionsDisabled = ref(true);
+const exportVideoOptionsError = ref('');
+const selectedExportResolutionOption = computed(() =>
+  exportVideoResolutionOptions.value.find(
+    (option) => option.code === selectedExportResolutionCode.value,
+  ) || exportVideoResolutionOptions.value[0] || DEFAULT_VIDEO_EXPORT_OPTION,
+);
+const exportVideoBitrateOptions = computed(
+  () => selectedExportResolutionOption.value.bitrates || [],
+);
+const selectedExportBitrateOption = computed(() =>
+  exportVideoBitrateOptions.value.find(
+    (option) => option.key === selectedExportBitrateKey.value,
+  ) || exportVideoBitrateOptions.value[0] || DEFAULT_VIDEO_EXPORT_OPTION.bitrates[0],
+);
 const adaptiveDurationConfirmVisible = ref(false);
 const adaptiveDurationConfirmCount = ref(0);
 const pendingAdaptiveDurationAction = ref('');
@@ -1178,18 +1297,27 @@ const timelineSelectionStyle = computed(() => {
     transform: 'translateY(-50%)',
   };
 });
-// Ordinary narration comes from scene-plan; interview audio comes from filled XML clips.
+// Ordinary narration comes from scene-plan; special interviews use every timed subSegment.
 const narrationTimelineClips = computed(() =>
   hasSpecialMediaAsset(activeTemplateLocalInfo.value?.xmlContent)
-    ? getInterviewNarrationClips(projectAudioTracks.value.recording)
+    ? getInterviewTimelineClips(activeTemplateLocalInfo.value?.xmlContent)
     : narrationScenePlan.value?.clips || [],
 );
 const narrationTrackClips = computed(() =>
   narrationTimelineClips.value.map((clip) => ({
     ...clip,
-    tone: 'source',
+    tone: clip.tone || 'source',
     style: getNarrationClipStyle(clip, activeTemplateDurationMs.value),
   })),
+);
+const narrationTrackPlaybackClips = computed(() =>
+  narrationTimelineClips.value.map((clip) => ({
+    ...clip,
+    source: getNarrationTrackClipSource(clip),
+  })),
+);
+const narrationTrackHasPlayableMedia = computed(() =>
+  narrationTrackPlaybackClips.value.some((clip) => Boolean(clip.source)),
 );
 const audioTrackRows = computed(() => [
   ...(projectAudioTracks.value.background ? [{
@@ -2195,6 +2323,7 @@ function startPendingNarrationScenePlanPolling(projectId) {
 }
 
 function resetNarrationScenePlan() {
+  stopNarrationTrackPlayback();
   stopNarrationScenePlanPolling();
   stopNarrationAudioPreview();
   narrationScenePlanTaskId = '';
@@ -2208,7 +2337,9 @@ function resetNarrationScenePlan() {
     delete narrationAudioSelections[clipId];
   }
   for (const trackId of Object.keys(trackVolumes)) {
-    if (trackId.startsWith('narration-clip-')) delete trackVolumes[trackId];
+    if (trackId.startsWith('narration-clip-') || trackId.startsWith('interview-clip-')) {
+      delete trackVolumes[trackId];
+    }
   }
   hydrateProjectAudioVolumes();
 }
@@ -2247,6 +2378,10 @@ function hydrateProjectAudioVolumes() {
   trackVolumes['narration-audio'] = tracks.recording?.volume ?? 100;
   for (const clip of tracks.recording?.clips || []) {
     trackVolumes[`narration-clip-${clip.xmlIndex}`] = clip.volume;
+  }
+  for (const clip of narrationTimelineClips.value) {
+    if (clip.volumeAdjustable !== false) trackVolumes[clip.id] = clip.volume ?? 100;
+    if (clip.selectedOptionId) narrationAudioSelections[clip.id] = clip.selectedOptionId;
   }
 }
 
@@ -4692,6 +4827,48 @@ function normalizeBosUploadCredential(response) {
   };
 }
 
+async function uploadSpecialMediaSourceToBos(filePath, projectId, assertCurrent) {
+  const bucket = getStoredUploadBucket('video');
+  const renterId = String(getStoredTenantId() || '').trim();
+  if (!bucket) throw new Error('视频上传桶配置缺失，请重新登录');
+  if (!renterId || !projectId) {
+    throw new Error('租户或工程信息不完整，无法上传视频');
+  }
+
+  const prefix = `${renterId}/${projectId}/tmp/`;
+  const credentialResponse = await getUploadCredential({ bucket, prefix });
+  assertCurrent();
+  const credential = normalizeBosUploadCredential(credentialResponse);
+  if (credential.bucket && credential.bucket !== bucket) {
+    throw new Error('上传凭证返回的存储桶与本地视频桶配置不一致');
+  }
+  const credentialPrefix = credential.objectKeyPrefix.replace(/\/?$/, '/');
+  if (credentialPrefix && credentialPrefix !== prefix) {
+    throw new Error('上传凭证返回的 objectKey 与当前工程临时目录不一致');
+  }
+  const objectKey = `${prefix}${createRandomBosVideoFileName()}`;
+  await uploadLocalMp4ToBos({
+    filePath,
+    bucket,
+    objectKey,
+    endpoint: credential.endpoint,
+    accessKeyId: credential.accessKeyId,
+    secretAccessKey: credential.secretAccessKey,
+    sessionToken: credential.sessionToken,
+  });
+  assertCurrent();
+  const response = await getBosDownloadUrl(
+    encodeBase64Url(`${bucket}/${objectKey}`),
+  );
+  assertCurrent();
+  if (!isSuccessfulBosPresignedUrlResponse(response)) {
+    throw new Error(response?.msg || '视频下载地址获取失败');
+  }
+  const videoUrl = String(response?.data?.url || '').trim();
+  if (!videoUrl) throw new Error('视频下载接口未返回地址');
+  return videoUrl;
+}
+
 function isSpecialMediaAssetUploading(segment) {
   const uploadKey = String(segment?.id || segment?.sourceId || '').trim();
   return Boolean(segment?.special && uploadKey && specialMediaAssetUploadIds.has(uploadKey));
@@ -4723,6 +4900,7 @@ async function queueInterviewMediaWrite(projectDir, assertCurrent, write) {
     const projectXml = await write();
     assertCurrent();
     stopNarrationAudioPreview();
+    stopNarrationTrackPlayback();
     applyActiveProjectTemplateXml(projectXml);
     hydrateProjectAudioVolumes();
     await refreshInterviewVideoAssets(projectXml, projectDir);
@@ -4846,6 +5024,8 @@ async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, pro
   assertCurrent();
   const projectXml = await invoke('update_project_interview_media', { projectDir, patch });
   assertCurrent();
+  stopNarrationAudioPreview();
+  stopNarrationTrackPlayback();
   applyActiveProjectTemplateXml(projectXml);
   hydrateProjectAudioVolumes();
   await refreshInterviewVideoAssets(projectXml, projectDir);
@@ -4885,56 +5065,33 @@ async function uploadSpecialMediaAsset(segment) {
       throw new Error('上传视频的 SHA-256 计算结果无效');
     }
 
-    const bucket = getStoredUploadBucket('video');
-    const renterId = String(getStoredTenantId() || '').trim();
-    if (!bucket) throw new Error('视频上传桶配置缺失，请重新登录');
-    if (!renterId || !projectId) {
-      throw new Error('租户或工程信息不完整，无法上传视频');
-    }
-
-    const prefix = `${renterId}/${projectId}/tmp/`;
-    const credentialResponse = await getUploadCredential({ bucket, prefix });
-    assertCurrent();
-    const credential = normalizeBosUploadCredential(credentialResponse);
-    if (credential.bucket && credential.bucket !== bucket) {
-      throw new Error('上传凭证返回的存储桶与本地视频桶配置不一致');
-    }
-    const credentialPrefix = credential.objectKeyPrefix.replace(/\/?$/, '/');
-    if (credentialPrefix && credentialPrefix !== prefix) {
-      throw new Error('上传凭证返回的 objectKey 与当前工程临时目录不一致');
-    }
-    const fileName = createRandomBosVideoFileName();
-    const objectKey = `${prefix}${fileName}`;
-    await uploadLocalMp4ToBos({
-      filePath,
-      bucket,
-      objectKey,
-      endpoint: credential.endpoint,
-      accessKeyId: credential.accessKeyId,
-      secretAccessKey: credential.secretAccessKey,
-      sessionToken: credential.sessionToken,
-    });
-    assertCurrent();
-    const response = await getBosDownloadUrl(
-      encodeBase64Url(`${bucket}/${objectKey}`),
-    );
-    assertCurrent();
-    if (!isSuccessfulBosPresignedUrlResponse(response)) {
-      throw new Error(response?.msg || '视频下载地址获取失败');
-    }
-    const url = String(response?.data?.url || '').trim();
-    if (!url) throw new Error('视频下载接口未返回地址');
-    const submitted = await submitNarrationVideo({
+    if (!projectId) throw new Error('工程信息不完整，无法查询视频缓存');
+    const submitPayload = {
       projectId: normalizeBackendId(projectId),
-      videoUrl: url,
       fileSha256,
       language: 'zh',
       genDigitalAvatar: false,
       analyzeVideo: false,
       useCache: true,
       segments,
-    }, { signal: controller.signal });
+    };
+    let submitted = await submitNarrationVideo(
+      submitPayload,
+      { signal: controller.signal },
+    );
     assertCurrent();
+    if (Number(submitted?.code) === 1) {
+      const videoUrl = await uploadSpecialMediaSourceToBos(
+        filePath,
+        projectId,
+        assertCurrent,
+      );
+      submitted = await submitNarrationVideo(
+        { ...submitPayload, videoUrl },
+        { signal: controller.signal },
+      );
+      assertCurrent();
+    }
     assertNarrationVideoResponse(submitted, '采访视频提交失败');
     const taskId = String(submitted?.data?.taskId || '').trim();
     if (!taskId) throw new Error('视频提交接口未返回 taskId');
@@ -5059,6 +5216,7 @@ async function openReplaceFilePicker(segment, videoIndex) {
 
 // 选择素材后恢复其时间线状态，播放指针始终从 0 秒开始。
 function selectVideoForTimeline(video, styleName = '') {
+  stopNarrationTrackPlayback();
   const videoInfo =
     typeof video === 'string'
       ? { name: video, duration: selectedVideoDuration.value }
@@ -5148,6 +5306,7 @@ function updateTransformerVideoControls(state = {}) {
     updatePlayerControls();
   }
   if (state.paused === false) {
+    stopNarrationTrackPlayback();
     invalidateBeautyPreview();
     timelinePreviewSeeking.value = false;
   }
@@ -5890,6 +6049,7 @@ async function handleSidebarVideoPreview() {
 }
 
 async function startSidebarVideoPreview() {
+  stopNarrationTrackPlayback();
   const templatePath = activeTemplateLocalInfo.value?.templateFilePath;
   const projectDir = activeProjectDir.value;
   if (!templatePath || !projectDir) {
@@ -6239,6 +6399,7 @@ function seekMainPlayerByTimelineClientX(
 // 播放头拖动实时 seek，结束拖动时移除全局事件监听。
 function startTimelinePlayheadDrag(event, track = timelineTrackRef.value) {
   if (beautyVideoPreviewActive.value) return;
+  stopNarrationTrackPlayback();
   event.preventDefault();
   event.stopPropagation();
   event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -6270,6 +6431,7 @@ function startTimelinePlayheadDrag(event, track = timelineTrackRef.value) {
 }
 
 function startEditorTimelinePlayheadDrag(event) {
+  stopNarrationTrackPlayback();
   event.preventDefault();
   event.stopPropagation();
   event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -7582,6 +7744,7 @@ async function uploadGeneratedProjectCover() {
 
 async function showExportConfirmation() {
   console.log('[export] export button clicked');
+  stopNarrationTrackPlayback();
   void unlockExportFinishedSound();
   if (blockWhileMaterialImporting()) return;
   if (
@@ -7664,6 +7827,45 @@ function ensureMp4ExportPath(filePath) {
   return `${normalized}.mp4`;
 }
 
+function useDefaultExportVideoOptions(errorMessage = '') {
+  exportVideoResolutionOptions.value = [DEFAULT_VIDEO_EXPORT_OPTION];
+  selectedExportResolutionCode.value = DEFAULT_VIDEO_EXPORT_OPTION.code;
+  selectedExportBitrateKey.value = DEFAULT_VIDEO_EXPORT_OPTION.bitrates[0].key;
+  exportVideoOptionsDisabled.value = true;
+  exportVideoOptionsError.value = errorMessage;
+}
+
+async function loadExportVideoOptions() {
+  exportVideoOptionsLoading.value = true;
+  useDefaultExportVideoOptions();
+  try {
+    const parsed = parseVideoExportDictionary(await getVideoBitrateOptions());
+    exportVideoResolutionOptions.value = parsed.options;
+    selectedExportResolutionCode.value = parsed.defaultResolution.code;
+    selectedExportBitrateKey.value = parsed.defaultBitrate.key;
+    exportVideoOptionsDisabled.value = false;
+    exportVideoOptionsError.value = '';
+  } catch (error) {
+    console.warn('[export] video options unavailable, using 1080P/5Mbps:', error);
+    useDefaultExportVideoOptions('参数接口加载失败，已使用默认的 1080P / 5Mbps');
+  } finally {
+    exportVideoOptionsLoading.value = false;
+  }
+}
+
+function handleExportResolutionChange() {
+  selectedExportBitrateKey.value = exportVideoBitrateOptions.value[0]?.key || '';
+}
+
+function getSelectedExportVideoSettings() {
+  const resolution = String(selectedExportResolutionOption.value?.resolution || '').trim();
+  const videoBitrate = Number(selectedExportBitrateOption.value?.bps);
+  if (!resolution || !Number.isSafeInteger(videoBitrate) || videoBitrate <= 0) {
+    throw new Error('请选择有效的导出分辨率和码率');
+  }
+  return { resolution, videoBitrate };
+}
+
 async function selectExportFile() {
   if (exportPreparing.value) return;
   exportPreparing.value = true;
@@ -7676,6 +7878,7 @@ async function selectExportFile() {
   exportPreviewCredit.value = 0;
 
   try {
+    await loadExportVideoOptions();
     console.log('[export] ensuring default output directory');
     const defaultDir = await invoke('ensure_default_output_dir');
     const defaultPath = await join(defaultDir, getDefaultExportFileName());
@@ -7862,6 +8065,18 @@ async function startExportProgress() {
     systemMessage.error('导出信息已失效，请重新选择导出文件');
     return;
   }
+  let outputSettings;
+  try {
+    outputSettings = getSelectedExportVideoSettings();
+  } catch (error) {
+    systemMessage.error(error?.message || '请选择有效的导出参数');
+    return;
+  }
+  const projectDir = activeProjectDir.value;
+  if (!projectDir) {
+    systemMessage.error('当前工程目录不存在，无法保存导出参数');
+    return;
+  }
 
   exportRunning.value = true;
   exportState.value = 'progress';
@@ -7873,6 +8088,15 @@ async function startExportProgress() {
   let unlistenProgress = null;
 
   try {
+    exportStatus.value = '正在保存导出参数...';
+    const updatedProjectFileXml = await invoke('update_project_output_settings', {
+      projectDir,
+      resolution: outputSettings.resolution,
+      videoBitrate: outputSettings.videoBitrate,
+    });
+    if (projectDir !== activeProjectDir.value) return;
+    activeProjectFileXmlContent.value = String(updatedProjectFileXml || '');
+
     console.log('[export] preprocessing materials before compose');
     await ensureActiveProjectLutsReady();
     const preprocessResult = await ensureAllMaterialVideosPreprocessed(
@@ -8053,6 +8277,7 @@ function togglePlayerPlayback() {
   videoTransformerRef.value?.pause?.();
   timelinePreviewSeeking.value = false;
   if (video.paused) {
+    stopNarrationTrackPlayback();
     video.play().catch(updatePlayerControls);
   } else {
     video.pause();
@@ -8156,6 +8381,7 @@ async function toggleModalPreviewPlayback() {
   let video = modalVideoRef.value;
   if (!video) return;
   if (video.paused) {
+    stopNarrationTrackPlayback();
     if (usesOnlineTemplateDemo(activeTemplateLocalInfo.value)) {
       try {
         const ready = await refreshActiveTemplateDemoSource(
@@ -10748,7 +10974,22 @@ onBeforeUnmount(() => {
                       class="editor-track-row audio-control-track-row"
                     >
                       <div class="editor-track-label">
-                        <AppIcon name="volume_up" :size="15" />
+                        <button
+                          v-if="trackRow.id === 'narration-audio'"
+                          class="narration-track-play-button"
+                          type="button"
+                          :disabled="!narrationTrackHasPlayableMedia"
+                          :aria-label="narrationTrackPlaying ? '暂停旁白轨道' : '播放旁白轨道'"
+                          :title="narrationTrackPlaying ? '暂停旁白轨道' : '播放旁白轨道'"
+                          @click.stop="toggleNarrationTrackPlayback"
+                          @pointerdown.stop
+                        >
+                          <AppIcon
+                            :name="narrationTrackPlaying ? 'pause' : 'play_arrow'"
+                            :size="15"
+                          />
+                        </button>
+                        <AppIcon v-else name="volume_up" :size="15" />
                         <span>{{ trackRow.label }}</span>
                       </div>
                       <div
@@ -10779,7 +11020,7 @@ onBeforeUnmount(() => {
                         >
                           <div class="audio-clip-content">
                             <button
-                              v-if="trackRow.selectable"
+                              v-if="trackRow.selectable && clip.selectable !== false"
                               type="button"
                               class="audio-dropdown-trigger"
                               :class="{
@@ -10807,6 +11048,7 @@ onBeforeUnmount(() => {
                                 }}
                               </span>
                               <span
+                                v-if="clip.volumeAdjustable !== false"
                                 class="clip-volume-icon"
                                 :class="{
                                   'is-active': activeTrackVolumeId === clip.id,
@@ -10832,6 +11074,7 @@ onBeforeUnmount(() => {
                                 {{ clip.name }}
                               </span>
                               <span
+                                v-if="clip.volumeAdjustable !== false"
                                 class="clip-volume-icon"
                                 :class="{
                                   'is-active': activeTrackVolumeId === clip.id,
@@ -11557,8 +11800,50 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
                 <div class="flex flex-col w-full gap-3">
+                  <div class="export-video-options">
+                    <label class="export-property-row">
+                      <span class="export-property-label">分辨率</span>
+                      <select
+                        v-model="selectedExportResolutionCode"
+                        class="export-property-select"
+                        :disabled="exportVideoOptionsDisabled || exportVideoOptionsLoading"
+                        @change="handleExportResolutionChange"
+                      >
+                        <option
+                          v-for="option in exportVideoResolutionOptions"
+                          :key="option.code"
+                          :value="option.code"
+                        >
+                          {{ option.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <label class="export-property-row">
+                      <span class="export-property-label">码率</span>
+                      <select
+                        v-model="selectedExportBitrateKey"
+                        class="export-property-select"
+                        :disabled="exportVideoOptionsDisabled || exportVideoOptionsLoading"
+                      >
+                        <option
+                          v-for="option in exportVideoBitrateOptions"
+                          :key="option.key"
+                          :value="option.key"
+                        >
+                          {{ option.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <p
+                      v-if="exportVideoOptionsError"
+                      class="export-video-options-hint"
+                    >
+                      {{ exportVideoOptionsError }}
+                    </p>
+                  </div>
                   <button
-                    class="w-full py-3 bg-electric-blue text-white font-bold rounded-xl hover:brightness-110 transition-all active:scale-95 shadow-lg shadow-electric-blue/20"
+                    class="w-full py-3 bg-electric-blue text-white font-bold rounded-xl hover:brightness-110 transition-all active:scale-95 shadow-lg shadow-electric-blue/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="exportVideoOptionsLoading"
                     @click="startExportProgress"
                   >
                     确认导出
@@ -12106,6 +12391,90 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.narration-track-play-button {
+  display: flex;
+  width: 17px;
+  height: 20px;
+  flex: 0 0 17px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: rgba(203, 213, 225, 0.82);
+  background: transparent;
+  cursor: pointer;
+}
+
+.narration-track-play-button:hover:not(:disabled),
+.narration-track-play-button:focus-visible {
+  outline: none;
+  color: #ffffff;
+  background: rgba(96, 165, 250, 0.2);
+}
+
+.narration-track-play-button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.export-video-options {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  text-align: left;
+}
+
+.export-property-row {
+  display: grid;
+  min-height: 29px;
+  grid-template-columns: 55px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+}
+
+.export-property-label {
+  overflow: hidden;
+  color: #b5b5b5;
+  font-size: 10px;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-property-select {
+  width: 100%;
+  height: 25px;
+  padding: 0 24px 0 7px;
+  border: 1px solid #3b3b3b;
+  outline: none;
+  border-radius: 2px;
+  color: #d7d7d7;
+  background: #171717;
+  font-size: 10px;
+}
+
+.export-property-select:hover:not(:disabled),
+.export-property-select:focus {
+  border-color: #4a8eff;
+}
+
+.export-property-select:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.export-video-options-hint {
+  margin: 0;
+  color: rgba(251, 191, 36, 0.82);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .audio-control-track-row {
   grid-template-columns: 88px minmax(0, 1fr) 26px;
 }
@@ -12280,6 +12649,11 @@ onBeforeUnmount(() => {
 .audio-track-clip.is-effect {
   border-color: rgba(192, 132, 252, 0.6);
   background: rgba(168, 85, 247, 0.24);
+}
+
+.audio-track-clip.is-interview-video {
+  border-color: rgba(251, 146, 60, 0.62);
+  background: rgba(249, 115, 22, 0.24);
 }
 
 .subtitle-track-clip {
