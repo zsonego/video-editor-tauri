@@ -863,6 +863,7 @@ const activeOneClickImportTargetKey = ref('');
 const materialSlotTaskStates = reactive({});
 const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
+const specialMediaAssetTranscodingIds = reactive(new Set());
 const specialMediaAssetControllers = new Map();
 const interviewAvatarControllers = new Map();
 let interviewMediaWriteQueue = Promise.resolve();
@@ -4874,11 +4875,19 @@ function isSpecialMediaAssetUploading(segment) {
   return Boolean(segment?.special && uploadKey && specialMediaAssetUploadIds.has(uploadKey));
 }
 
+function isSpecialMediaAssetTranscoding(segment) {
+  const uploadKey = String(segment?.id || segment?.sourceId || '').trim();
+  return Boolean(
+    segment?.special && uploadKey && specialMediaAssetTranscodingIds.has(uploadKey),
+  );
+}
+
 function cancelSpecialMediaAssetProcessing() {
   cancelInterviewAvatarProcessing();
   for (const controller of specialMediaAssetControllers.values()) controller.abort();
   specialMediaAssetControllers.clear();
   specialMediaAssetUploadIds.clear();
+  specialMediaAssetTranscodingIds.clear();
 }
 
 function cancelInterviewAvatarProcessing(projectDir, mediaAssetId) {
@@ -5044,6 +5053,8 @@ async function uploadSpecialMediaAsset(segment) {
   const xmlContent = activeTemplateLocalInfo.value?.xmlContent || '';
   specialMediaAssetControllers.set(uploadKey, controller);
   specialMediaAssetUploadIds.add(uploadKey);
+  let transcodedFilePath = '';
+  let processingSucceeded = false;
   const assertCurrent = () => {
     if (String(activeBackendProjectId.value || '').trim() !== projectId ||
         projectDir !== activeProjectDir.value) controller.abort();
@@ -5057,8 +5068,22 @@ async function uploadSpecialMediaAsset(segment) {
     assertCurrent();
     if (!filePath) return;
     cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
+    specialMediaAssetTranscodingIds.add(uploadKey);
+    try {
+      transcodedFilePath = String(
+        await invoke('transcode_special_interview_video', { inputPath: filePath }),
+      ).trim();
+    } finally {
+      if (specialMediaAssetControllers.get(uploadKey) === controller) {
+        specialMediaAssetTranscodingIds.delete(uploadKey);
+      }
+    }
+    assertCurrent();
+    if (!transcodedFilePath) {
+      throw new Error('采访视频转码完成，但未返回输出文件路径');
+    }
     const fileSha256 = String(
-      await invoke('get_bos_upload_file_sha256', { filePath }),
+      await invoke('get_bos_upload_file_sha256', { filePath: transcodedFilePath }),
     ).trim().toLowerCase();
     assertCurrent();
     if (!/^[0-9a-f]{64}$/.test(fileSha256)) {
@@ -5082,7 +5107,7 @@ async function uploadSpecialMediaAsset(segment) {
     assertCurrent();
     if (Number(submitted?.code) === 1) {
       const videoUrl = await uploadSpecialMediaSourceToBos(
-        filePath,
+        transcodedFilePath,
         projectId,
         assertCurrent,
       );
@@ -5100,17 +5125,38 @@ async function uploadSpecialMediaAsset(segment) {
       signal: controller.signal,
     });
     assertCurrent();
-    await applyInterviewVideoResult(completed, segment.sourceId, xmlContent, projectDir, assertCurrent, taskId);
+    await applyInterviewVideoResult(
+      completed,
+      segment.sourceId,
+      xmlContent,
+      projectDir,
+      assertCurrent,
+      taskId,
+    );
     assertCurrent();
+    processingSucceeded = true;
     console.log(completed);
   } catch (error) {
     if (controller.signal.aborted || error?.name === 'AbortError') return;
     console.error('[special-media-asset] video processing failed:', error);
     systemMessage.error(error?.message || '采访视频处理失败');
   } finally {
+    if (processingSucceeded && transcodedFilePath) {
+      try {
+        await invoke('delete_special_interview_transcode_video', {
+          filePath: transcodedFilePath,
+        });
+      } catch (cleanupError) {
+        console.warn(
+          '[special-media-asset] failed to clean transcoded video:',
+          cleanupError,
+        );
+      }
+    }
     if (specialMediaAssetControllers.get(uploadKey) === controller) {
       specialMediaAssetControllers.delete(uploadKey);
       specialMediaAssetUploadIds.delete(uploadKey);
+      specialMediaAssetTranscodingIds.delete(uploadKey);
     }
   }
 }
@@ -6058,11 +6104,7 @@ async function startSidebarVideoPreview() {
   }
 
   projectPreviewRunning.value = true;
-  projectPreviewVideoRef.value?.pause?.();
   projectPreviewSource.value = '';
-  projectPreviewPaused.value = true;
-  projectPreviewCurrentTime.value = 0;
-  projectPreviewDuration.value = 0;
   projectPreviewProgress.value = 0;
   projectPreviewStatus.value = '正在检查素材预处理状态...';
   projectPreviewModalVisible.value = true;
@@ -10346,13 +10388,15 @@ onBeforeUnmount(() => {
                               class="start-editing-spinner"
                             />
                             {{
-                              isSpecialMediaAssetUploading(style)
-                                ? '处理中…'
-                                : style.special
-                                  ? '一键导入'
-                                  : collection.isGroup
-                                    ? '导入'
-                                    : '一键导入'
+                              isSpecialMediaAssetTranscoding(style)
+                                ? '转换中...'
+                                : isSpecialMediaAssetUploading(style)
+                                  ? '处理中…'
+                                  : style.special
+                                    ? '一键导入'
+                                    : collection.isGroup
+                                      ? '导入'
+                                      : '一键导入'
                             }}
                           </button>
                         </div>

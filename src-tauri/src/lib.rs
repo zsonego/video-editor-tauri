@@ -1302,6 +1302,8 @@ struct ComposerRuntime {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     compose_with_options: Option<ComposerComposeWithOptionsFn>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
+    transcode: Option<ComposerTranscodeFn>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     cleanup: Option<ComposerCleanupFn>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     get_last_error: Option<ComposerGetLastErrorFn>,
@@ -1338,6 +1340,14 @@ type ComposerComposeFn = unsafe extern "C" fn(
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 type ComposerComposeWithOptionsFn = unsafe extern "C" fn(
     *const c_char,
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    Option<ComposerProgressCallback>,
+    *mut c_void,
+) -> c_int;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+type ComposerTranscodeFn = unsafe extern "C" fn(
     *const c_char,
     *const c_char,
     *const c_char,
@@ -1494,6 +1504,8 @@ impl ComposerRuntime {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             compose_with_options: None,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
+            transcode: None,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             cleanup: None,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             get_last_error: None,
@@ -1590,6 +1602,21 @@ impl ComposerRuntime {
                     Err(error) => {
                         app_log_error(format!(
                             "[composer] composer_compose_with_options unavailable: {error}"
+                        ));
+                        None
+                    }
+                }
+            };
+            app_log_info("[composer] resolving composer_transcode");
+            let transcode: Option<ComposerTranscodeFn> = unsafe {
+                match library.get(b"composer_transcode\0") {
+                    Ok(symbol) => {
+                        app_log_info("[composer] composer_transcode resolved");
+                        Some(*symbol)
+                    }
+                    Err(error) => {
+                        app_log_info(format!(
+                            "[composer] composer_transcode unavailable; interview preprocessing will remain disabled: {error}"
                         ));
                         None
                     }
@@ -1714,6 +1741,7 @@ impl ComposerRuntime {
                 _library: Some(library),
                 compose,
                 compose_with_options,
+                transcode,
                 cleanup: Some(cleanup),
                 get_last_error,
                 get_last_cmd,
@@ -1899,6 +1927,61 @@ impl ComposerRuntime {
                 export_id,
             );
             app_log_error("[composer] compose requested on unsupported platform");
+            Err("Composer 动态库当前只支持 macOS 和 Windows".to_string())
+        }
+    }
+
+    fn transcode_video(
+        &self,
+        input_path: &str,
+        output_path: &str,
+        json_params: &str,
+    ) -> Result<(), String> {
+        if let Some(error) = &self.init_error {
+            return Err(error.clone());
+        }
+
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let Some(transcode) = self.transcode else {
+                return Err(
+                    "当前 Composer 动态库尚未提供 composer_transcode 接口，请更新动态库"
+                        .to_string(),
+                );
+            };
+            let input_path =
+                CString::new(input_path).map_err(|_| "转码输入路径包含非法字符".to_string())?;
+            let output_path =
+                CString::new(output_path).map_err(|_| "转码输出路径包含非法字符".to_string())?;
+            let json_params =
+                CString::new(json_params).map_err(|_| "转码参数包含非法字符".to_string())?;
+            let result = unsafe {
+                transcode(
+                    input_path.as_ptr(),
+                    output_path.as_ptr(),
+                    json_params.as_ptr(),
+                    None,
+                    std::ptr::null_mut(),
+                )
+            };
+            if result == 0 {
+                return Ok(());
+            }
+
+            let last_error = self.composer_last_error_text();
+            if last_error.trim().is_empty()
+                || last_error == "composer_get_last_error 函数未加载"
+                || last_error == "composer_get_last_error 返回空指针"
+            {
+                Err(format!("采访视频转码失败（错误码 {result}）"))
+            } else {
+                Err(format!("采访视频转码失败（错误码 {result}）: {last_error}"))
+            }
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (input_path, output_path, json_params);
             Err("Composer 动态库当前只支持 macOS 和 Windows".to_string())
         }
     }
@@ -2401,6 +2484,52 @@ fn ensure_aicut_output_dir() -> Result<PathBuf, String> {
     ));
     fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
     Ok(output_dir)
+}
+
+const INTERVIEW_TRANSCODE_PARAMS: &str = r#"{"width":1920,"height":1080,"bit_rate":8000000}"#;
+
+fn sanitize_interview_transcode_stem(value: &str) -> String {
+    let sanitized = value
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect::<String>();
+    let sanitized = sanitized.trim_matches('_');
+    if sanitized.is_empty() {
+        "video".to_string()
+    } else {
+        sanitized.to_string()
+    }
+}
+
+fn interview_transcode_output_path(
+    output_dir: &Path,
+    input_path: &Path,
+    timestamp_ms: u128,
+) -> PathBuf {
+    let stem = input_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .map(sanitize_interview_transcode_stem)
+        .unwrap_or_else(|| "video".to_string());
+    let base_name = format!("{stem}_{timestamp_ms}");
+    let first = output_dir.join(format!("{base_name}.mp4"));
+    if !first.exists() {
+        return first;
+    }
+    for suffix in 1..=10_000u32 {
+        let candidate = output_dir.join(format!("{base_name}_{suffix}.mp4"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    output_dir.join(format!("{base_name}_overflow.mp4"))
 }
 
 fn sanitize_name(value: &str) -> String {
@@ -7480,6 +7609,92 @@ fn ensure_default_output_dir() -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn transcode_special_interview_video(
+    composer: tauri::State<'_, ComposerState>,
+    input_path: String,
+) -> Result<String, String> {
+    let composer = composer.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let input_path = bos_upload_mp4_path(&input_path)?;
+        let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
+            .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| format!("生成采访视频转码时间戳失败：{error}"))?
+            .as_millis();
+        let output_path = interview_transcode_output_path(&output_dir, &input_path, timestamp_ms);
+        let input_path_text = input_path.to_string_lossy().to_string();
+        let output_path_text = output_path.to_string_lossy().to_string();
+        app_log_info(format!(
+            "[composer] interview transcode input={} output={} params={}",
+            input_path.display(),
+            output_path.display(),
+            INTERVIEW_TRANSCODE_PARAMS
+        ));
+
+        let result = composer
+            .lock()
+            .map_err(|error| error.to_string())?
+            .transcode_video(
+                &input_path_text,
+                &output_path_text,
+                INTERVIEW_TRANSCODE_PARAMS,
+            )
+            .and_then(|_| {
+                let metadata = fs::symlink_metadata(&output_path)
+                    .map_err(|error| format!("读取采访视频转码结果失败：{error}"))?;
+                if !metadata.file_type().is_file() || metadata.len() == 0 {
+                    return Err("采访视频转码完成，但输出文件为空或无效".to_string());
+                }
+                fs::canonicalize(&output_path)
+                    .map_err(|error| format!("读取采访视频转码结果失败：{error}"))
+            });
+
+        match result {
+            Ok(path) => Ok(path.to_string_lossy().to_string()),
+            Err(error) => {
+                if output_path.exists() {
+                    if let Err(cleanup_error) = fs::remove_file(&output_path) {
+                        return Err(format!("{error}；清理不完整转码文件失败：{cleanup_error}"));
+                    }
+                }
+                Err(error)
+            }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn delete_special_interview_transcode_video(file_path: String) -> Result<(), String> {
+    let requested_path = PathBuf::from(file_path.trim());
+    if requested_path.as_os_str().is_empty() {
+        return Ok(());
+    }
+    let metadata = match fs::symlink_metadata(&requested_path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("读取采访视频转码文件失败：{error}")),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("采访视频转码清理目标无效".to_string());
+    }
+    let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
+        .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
+    let path = fs::canonicalize(&requested_path)
+        .map_err(|error| format!("读取采访视频转码文件失败：{error}"))?;
+    let is_mp4 = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"));
+    if path.parent() != Some(output_dir.as_path()) || !is_mp4 {
+        return Err("只能清理 aicut/output 目录下的采访转码 MP4 文件".to_string());
+    }
+    fs::remove_file(path).map_err(|error| format!("清理采访视频转码文件失败：{error}"))
+}
+
+#[tauri::command]
 async fn download_help_guide(
     api_base_url: String,
     authorization_token: String,
@@ -10100,6 +10315,8 @@ pub fn run() {
             inspect_template_video_files,
             download_template_asset,
             ensure_default_output_dir,
+            transcode_special_interview_video,
+            delete_special_interview_transcode_video,
             download_help_guide,
             create_project_workspace,
             clone_project_workspace,
@@ -10726,6 +10943,27 @@ mod tests {
         assert!(
             normalize_composer_output_path(&output_dir.join("我的视频.mov").to_string_lossy())
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn builds_interview_transcode_output_name_from_source_and_timestamp() {
+        let output_dir = if cfg!(windows) {
+            PathBuf::from(r"C:\Users\aicut\output")
+        } else {
+            PathBuf::from("/Users/aicut/output")
+        };
+        let input = output_dir.join("店内 采访(原片).MP4");
+        let output = interview_transcode_output_path(&output_dir, &input, 1_794_356_895_123);
+
+        assert_eq!(
+            output.file_name().and_then(|value| value.to_str()),
+            Some("店内_采访_原片_1794356895123.mp4")
+        );
+        assert_eq!(output.parent(), Some(output_dir.as_path()));
+        assert_eq!(
+            INTERVIEW_TRANSCODE_PARAMS,
+            r#"{"width":1920,"height":1080,"bit_rate":8000000}"#
         );
     }
 
