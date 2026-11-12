@@ -558,6 +558,31 @@ function getNarrationTrackClipSource(clip) {
     : resolveTemplateVideoSource(source);
 }
 
+function isTemplateNarrationBosFallbackPath(filePath) {
+  const value = String(filePath || '').trim();
+  if (!value || /^(?:https?:|blob:|data:|asset:|file:)/i.test(value)) return false;
+  const normalized = value.replaceAll('\\', '/').replace(/\/+/g, '/');
+  const absolute = /^(?:[a-zA-Z]:\/|\/\/|\/)/.test(normalized);
+  if (!absolute) return true;
+  return /\/aicut\/template\/[^/]+\/assets\/[^/]+$/i.test(normalized);
+}
+
+function getNarrationTrackBosObjectPath(clip) {
+  if (!supportsTemplateOnlineFallback(activeTemplateLocalInfo.value)) return '';
+  const filePath = String(clip?.filepath || '').trim();
+  if (!isTemplateNarrationBosFallbackPath(filePath)) return '';
+  return getTemplateAssetRemoteInfo(filePath)?.objectPath || '';
+}
+
+async function getNarrationTrackFallbackSource(clip, { attempt = 0 } = {}) {
+  const objectPath = getNarrationTrackBosObjectPath(clip);
+  if (!objectPath) return '';
+  const entry = await getTemplateOnlineUrl(objectPath, {
+    force: Number(attempt) > 0,
+  });
+  return entry.url;
+}
+
 function getNarrationTrackClipVolume(clip) {
   const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
   if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
@@ -584,6 +609,8 @@ function getNarrationTrackPlayer() {
     requestFrame: (callback) => window.requestAnimationFrame(callback),
     cancelFrame: (frame) => window.cancelAnimationFrame(frame),
     now: () => performance.now(),
+    maxFallbackAttempts: 2,
+    getFallbackSource: getNarrationTrackFallbackSource,
     getVolume: getNarrationTrackClipVolume,
     onTime: (seconds) => {
       audioTimelinePlayheadTime.value = Math.max(
@@ -864,6 +891,13 @@ const materialSlotTaskStates = reactive({});
 const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
 const specialMediaAssetTranscodingIds = reactive(new Set());
+const interviewAvatarProcessingIds = reactive(new Set());
+const materialProcessingBusy = computed(
+  () =>
+    materialImportRunning.value ||
+    specialMediaAssetUploadIds.size > 0 ||
+    interviewAvatarProcessingIds.size > 0,
+);
 const specialMediaAssetControllers = new Map();
 const interviewAvatarControllers = new Map();
 let interviewMediaWriteQueue = Promise.resolve();
@@ -3997,7 +4031,7 @@ function cancelOneClickImport(target) {
 }
 
 function blockWhileMaterialImporting() {
-  if (!materialImportRunning.value) return false;
+  if (!materialProcessingBusy.value) return false;
   systemMessage.info('素材正在处理中，请等待当前素材处理完成');
   return true;
 }
@@ -4896,6 +4930,7 @@ function cancelInterviewAvatarProcessing(projectDir, mediaAssetId) {
     if (mediaAssetId && job.mediaAssetId !== mediaAssetId) continue;
     job.controller.abort();
     job.state.loading = false;
+    interviewAvatarProcessingIds.delete(key);
     interviewAvatarControllers.delete(key);
   }
 }
@@ -4982,6 +5017,7 @@ async function handleInterviewModeChange(mode) {
     const controller = new AbortController();
     job = { controller, key, projectDir, mediaAssetId: context.mediaAssetId, state, assetId };
     interviewAvatarControllers.set(key, job);
+    interviewAvatarProcessingIds.add(key);
     state.mode = 'digital-avatar';
     state.loading = true;
     const assertCurrent = () => {
@@ -5022,6 +5058,7 @@ async function handleInterviewModeChange(mode) {
     if (switchingState) switchingState.switching = false;
     if (job && interviewAvatarControllers.get(job.key) === job) {
       job.state.loading = false;
+      interviewAvatarProcessingIds.delete(job.key);
       interviewAvatarControllers.delete(job.key);
     }
   }
@@ -9863,7 +9900,7 @@ onBeforeUnmount(() => {
               exportPreparing ||
               projectPreviewRunning ||
               assetVideoPreprocessBusy ||
-              materialImportRunning,
+              materialProcessingBusy,
           }"
           type="button"
           :disabled="
@@ -9872,7 +9909,7 @@ onBeforeUnmount(() => {
             exportPreparing ||
             projectPreviewRunning ||
             assetVideoPreprocessBusy ||
-            materialImportRunning
+            materialProcessingBusy
           "
           @click="handleSidebarVideoPreview"
         >
@@ -9890,7 +9927,7 @@ onBeforeUnmount(() => {
               exportPreparing ||
               projectPreviewRunning ||
               assetVideoPreprocessBusy ||
-              materialImportRunning,
+              materialProcessingBusy,
           }"
           type="button"
           :disabled="
@@ -9899,7 +9936,7 @@ onBeforeUnmount(() => {
             exportPreparing ||
             projectPreviewRunning ||
             assetVideoPreprocessBusy ||
-            materialImportRunning
+            materialProcessingBusy
           "
           @click="showExportConfirmation"
         >

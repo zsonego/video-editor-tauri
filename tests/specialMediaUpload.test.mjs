@@ -31,7 +31,7 @@ const functionSource = (name) => {
   assert.ok(node, `missing component function: ${name}`);
   return code.slice(node.start, node.end);
 };
-const functions = ['isSpecialMediaAssetUploading', 'isSpecialMediaAssetTranscoding', 'uploadSpecialMediaSourceToBos', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
+const functions = ['isSpecialMediaAssetUploading', 'isSpecialMediaAssetTranscoding', 'uploadSpecialMediaSourceToBos', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'blockWhileMaterialImporting', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
 const parsers = runInNewContext(`
   ${['parseMediaAssetElement', 'parseTemplateSegments', 'parseTemplateSegmentsFromText', 'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue'].map(functionSource).join('\n')}
   ({ parseTemplateSegments, parseTemplateSegmentsFromText });
@@ -64,6 +64,7 @@ function harness({
   let pickCount = 0;
   let uploadCount = 0;
   const errors = [];
+  const infos = [];
   const normalImports = [];
   const downloadPaths = [];
   const transcodePaths = [];
@@ -77,7 +78,9 @@ function harness({
   const sourceTaskIds = [];
   const activeProjectReadOnly = ref(false);
   const context = {
+    computed,
     reactive,
+    ref,
     AbortController,
     assertNarrationVideoResponse,
     throwIfNarrationVideoAborted,
@@ -132,27 +135,33 @@ function harness({
       await applyResult(...args);
     },
     requestOneClickImportTarget: (target) => normalImports.push(target),
-    systemMessage: { error: (message) => errors.push(message) },
+    systemMessage: {
+      error: (message) => errors.push(message),
+      info: (message) => infos.push(message),
+    },
     console: { log: (...args) => logs.push(args), error() {}, warn() {} },
   };
   const bindings = runInNewContext(`
     const specialMediaAssetUploadIds = ${stateSource('specialMediaAssetUploadIds')};
     const specialMediaAssetTranscodingIds = ${stateSource('specialMediaAssetTranscodingIds')};
+    const interviewAvatarProcessingIds = reactive(new Set());
+    const materialImportRunning = ref(false);
+    const materialProcessingBusy = ${stateSource('materialProcessingBusy')};
     const specialMediaAssetControllers = new Map();
     ${functions}
-    ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport });
+    ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, materialImportRunning, materialProcessingBusy, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport, blockWhileMaterialImporting });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, transcodePaths, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
 const segment = { id: 'interview', sourceId: 'xml-interview', special: true };
 
-function findImportButton(node) {
-  if (node.tag === 'button' && node.props?.some((prop) => prop.name === 'on' && prop.exp?.content === 'requestOneClickImport(style)')) return node;
+function findImportButton(node, clickExpression = 'requestOneClickImport(style)') {
+  if (node.tag === 'button' && node.props?.some((prop) => prop.name === 'on' && prop.exp?.content === clickExpression)) return node;
   for (const child of node.children || []) {
-    const found = findImportButton(child);
+    const found = findImportButton(child, clickExpression);
     if (found) return found;
   }
 }
@@ -202,6 +211,38 @@ test('import button is disabled and spinning until the cache query settles; dupl
   assert.doesNotMatch(idle, /<button[^>]*\sdisabled(?:[\s>])/);
   assert.doesNotMatch(idle, /start-editing-spinner/);
   assert.match(idle, /一键导入/);
+});
+
+test('special interview processing blocks project preview and export until processing settles', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  const bindings = harness({ status: () => { started(); return pending; } });
+
+  assert.equal(bindings.materialProcessingBusy.value, false);
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+
+  assert.equal(bindings.materialProcessingBusy.value, true);
+  assert.equal(bindings.blockWhileMaterialImporting(), true);
+  assert.deepEqual(bindings.infos, ['素材正在处理中，请等待当前素材处理完成']);
+
+  finish(completedResult);
+  await task;
+  assert.equal(bindings.materialProcessingBusy.value, false);
+  assert.equal(bindings.blockWhileMaterialImporting(), false);
+});
+
+test('project preview and export buttons use the combined material processing gate', () => {
+  for (const clickExpression of ['handleSidebarVideoPreview', 'showExportConfirmation']) {
+    const actionButton = findImportButton(descriptor.template.ast, clickExpression);
+    assert.ok(actionButton, `missing action button: ${clickExpression}`);
+    const disabled = actionButton.props.find(
+      (prop) => prop.name === 'bind' && prop.arg?.content === 'disabled',
+    );
+    assert.match(disabled?.exp?.content || '', /materialProcessingBusy/);
+  }
 });
 
 test('the import button shows conversion status only while composer transcodes the selected file', async () => {
