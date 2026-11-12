@@ -1474,6 +1474,9 @@ const selectedVideoGeneratePath = computed(() =>
 const selectedVideoIsInterview = computed(() =>
   Boolean(findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview),
 );
+const selectedVideoIsSpecialSegment = computed(() =>
+  Boolean(String(findTemplateVideoByKey(selectedVideoKey.value)?.segmentKey || '').trim()),
+);
 const selectedInterviewAvatarState = computed(() => {
   if (!selectedVideoIsInterview.value) return DEFAULT_INTERVIEW_AVATAR_STATE;
   try {
@@ -1876,6 +1879,17 @@ async function getBosTemplateDownloadUrls(templateId, templateBucket) {
 function isBosPresignedUrlExpiredError(error) {
   const message = error?.message || String(error || '');
   return /BOS download failed \(HTTP (401|403)\)/i.test(message);
+}
+
+function isTransientTemplateAssetDownloadError(error) {
+  const message = error?.message || String(error || '');
+  if (!message || /canceled|取消/i.test(message)) return false;
+  return (
+    isBosPresignedUrlExpiredError(error) ||
+    /BOS (network request|connection) failed|BOS request timed out|BOS download incomplete|error (sending|decoding) response|connection (closed|reset|aborted)|timed out|incomplete|下载中断|下载不完整|网络/i.test(
+      message,
+    )
+  );
 }
 
 async function prepareTemplateAssetsWithBosUrls({
@@ -3022,6 +3036,10 @@ function hasDefaultTemplateVideos() {
 }
 
 function getVideoRequiredDurationSeconds(video) {
+  const segmentDuration = Number(video?.segmentDurationSeconds);
+  if (Number.isFinite(segmentDuration) && segmentDuration > 0) {
+    return segmentDuration;
+  }
   const templateDuration = findTemplateAreaDurationSeconds(video?.assetId);
 
   return Number.isFinite(templateDuration) && templateDuration > 0
@@ -3754,6 +3772,8 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
         const segmentInfo = specialSegments[index] || null;
         video.segmentKey = segmentInfo?.key || '';
         video.prompt = segmentInfo?.prompt || '';
+        video.segmentDurationSeconds =
+          (Number(segmentInfo?.duration) || 0) / 1000;
       }
       videos.push(video);
     }
@@ -4188,6 +4208,8 @@ function collectProjectMaterialPreprocessItems() {
   const itemsByAssetId = new Map();
 
   for (const segment of importSegments.value) {
+    // 采访片段是 special 素材，不在 clips/area 中，不能走普通素材的预处理。
+    if (segment.special) continue;
     const slotCount = Math.max(
       Number(segment.count) || 0,
       segment.videos?.length || 0,
@@ -5623,6 +5645,7 @@ function enqueueManualAssetVideoPreview(task) {
 }
 
 function recordCurrentAssetVideoPropertyDraft(values) {
+  if (selectedVideoIsSpecialSegment.value) return;
   const assetId = String(selectedVideoAssetId.value || '').trim();
   if (!assetId) return;
   const revision = (assetVideoPropertyRevisions.get(assetId) || 0) + 1;
@@ -5889,6 +5912,8 @@ async function runAssetVideoPreprocessQueue() {
 
 function scheduleProjectAssetPropertyUpdate(assetId, values) {
   if (activeProjectReadOnly.value) return;
+  // 采访片段（special 素材）不在 clips/area 中，不能走 area 属性写入。
+  if (selectedVideoIsSpecialSegment.value) return;
   const normalizedAssetId = String(assetId || '').trim();
   const projectDir = activeProjectDir.value;
   if (!normalizedAssetId || !projectDir) return;
@@ -6741,6 +6766,9 @@ function handleModalVideoLoadedMetadata() {
 // 将用户调整后的素材偏移写回工程 XML。
 async function persistSelectedVideoOffset(assetId, offsetMs) {
   if (selectedVideoPropertiesLocked.value) return;
+  // 采访片段（special 素材）的时间信息不在 clips/area 中，不能走 area 偏移写入，
+  // 否则会报 “projectFile.xml 中未找到对应的 area”；这类素材的时序由 segments 维护。
+  if (findTemplateAreaMatches(assetId).length === 0) return;
   if (!activeProjectDir.value || !assetId) return;
 
   try {
@@ -6758,12 +6786,22 @@ async function persistSelectedVideoOffset(assetId, offsetMs) {
       areaOffsets,
     });
   } catch (error) {
-    systemMessage.error(error?.message || '时间偏移更新失败');
+    // Tauri 命令失败时返回的是字符串，error.message 为空，直接展示真实原因便于定位
+    const message = typeof error === 'string' ? error : (error?.message || '');
+    systemMessage.error(message || '时间偏移更新失败');
   }
 }
 
 function scheduleSelectedVideoOffsetPersist() {
   if (selectedVideoPropertiesLocked.value) return;
+  // 采访片段没有对应的 area，跳过自动保存，避免导出前 flush 时弹出错误提示
+  if (selectedVideoIsSpecialSegment.value) {
+    if (offsetPersistTimer) {
+      window.clearTimeout(offsetPersistTimer);
+      offsetPersistTimer = null;
+    }
+    return;
+  }
   if (offsetPersistTimer) {
     window.clearTimeout(offsetPersistTimer);
   }
@@ -8483,7 +8521,11 @@ function handleTransformerError(message) {
 }
 
 function isSupportedTemplateVideoFile(fileName) {
-  return /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(String(fileName || ''));
+  return /\.(mp4|mov|m4v|avi|mkv|webm|wav|mp3|m4a|aac|flac|ogg)$/i.test(String(fileName || ''));
+}
+
+function isTemplateAudioFile(fileName) {
+  return /\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(String(fileName || ''));
 }
 
 function getTemplateAssetRemoteInfo(fileName) {
@@ -8593,13 +8635,23 @@ function collectTemplateVideoFileNames() {
   if (xmlContent) {
     const xml = new DOMParser().parseFromString(xmlContent, 'text/xml');
     if (!xml.querySelector('parsererror')) {
+      // 只补下载模板自有素材目录里的音频（如 audio-bg 背景音乐），
+      // 避免把工程里的录音等本地文件误当成模板资源去 BOS 拉取
+      const templateAssetsDir = String(activeTemplateLocalInfo.value?.assetsDir || '')
+        .replace(/\\/g, '/')
+        .replace(/\/+$/, '')
+        .toLowerCase();
       Array.from(xml.querySelectorAll('filepath')).forEach((element) => {
         const rawPath = String(element.textContent || '').trim();
         const fileName = getFileNameFromPath(rawPath);
+        const normalizedPath = rawPath.replace(/\\/g, '/').toLowerCase();
+        const belongsToTemplateAssets = normalizedPath.includes('template/assets/')
+          || Boolean(templateAssetsDir && normalizedPath.startsWith(`${templateAssetsDir}/`));
         if (
           rawPath &&
           !/^(?:https?:|file:|asset:)/i.test(rawPath) &&
-          isSupportedTemplateVideoFile(fileName)
+          isSupportedTemplateVideoFile(fileName) &&
+          (!isTemplateAudioFile(fileName) || belongsToTemplateAssets)
         ) {
           fileNames.set(fileName.toLowerCase(), fileName);
         }
@@ -8637,7 +8689,8 @@ async function collectMissingTemplateVideoTasks() {
 
 async function invokeTemplateAssetDownload(task, downloadId) {
   let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       if (
         templateDownloadCancelRequested.value ||
@@ -8663,7 +8716,15 @@ async function invokeTemplateAssetDownload(task, downloadId) {
       });
     } catch (error) {
       lastError = error;
-      if (attempt === 0 && isBosPresignedUrlExpiredError(error)) continue;
+      if (
+        attempt < maxAttempts - 1 &&
+        isTransientTemplateAssetDownloadError(error)
+      ) {
+        await new Promise((resolve) =>
+          window.setTimeout(resolve, 800 * (attempt + 1)),
+        );
+        continue;
+      }
       throw error;
     }
   }
@@ -9130,6 +9191,24 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
     id: asset.getAttribute('id') || '',
     filepath: asset.getAttribute('filepath') || '',
   }));
+  const segmentItems = directChildren
+    .filter((child) => child.tagName.toLowerCase() === 'segments')
+    .map((node) => ({
+      key: node.getAttribute('key') || '',
+      duration: Number(node.getAttribute('duration')) || 0,
+      prompt: node.getAttribute('prompt') || '',
+      offset: Number(node.getAttribute('offset')) || 0,
+      subSegments: Array.from(node.children)
+        .filter((child) => child.tagName.toLowerCase() === 'subsegments')
+        .map((sub) => ({
+          assetId: sub.getAttribute('asset-id') || '',
+          start: Number(sub.getAttribute('start')) || 0,
+          end: Number(sub.getAttribute('end')) || 0,
+          voiceOnly:
+            String(sub.getAttribute('voiceOnly') || '').trim().toLowerCase() ===
+            'true',
+        })),
+    }));
   const comment =
     directChildren
       .find((child) => child.tagName.toLowerCase() === 'comment')
@@ -9149,6 +9228,8 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
     special,
     shot: comment,
     count: special ? 0 : defaultAssets.length,
+    segments: segmentItems,
+    segmentCount: segmentItems.length,
     durationRange: formatMaterialDurationRange(minDuration, maxDuration),
     defaultAssets: defaultAssetItems,
     parentGroupId: parentGroup?.id || '',
@@ -9627,7 +9708,7 @@ async function loadMyProjects() {
 
 function showCreateTemplate() {
   if (blockWhileMaterialImporting()) return;
-  router.push({ name: 'create-template' });
+  router.push({ name: 'create-template', query: { new: '1' } });
 }
 
 function handleAccountLogout() {

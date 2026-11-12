@@ -5766,6 +5766,7 @@ fn validate_template_video_file_name(value: &str) -> Result<String, String> {
     if !matches!(
         extension.as_str(),
         "mp4" | "mov" | "m4v" | "avi" | "mkv" | "webm"
+            | "wav" | "mp3" | "m4a" | "aac" | "flac" | "ogg"
     ) {
         return Err("Unsupported template video file type".to_string());
     }
@@ -5785,7 +5786,11 @@ fn download_bytes(
     ensure_not_cancelled(cancel_flag)?;
     emit_transfer_progress(app, download_id, start_progress, status, "xml", 0, None, 0);
 
-    let client = reqwest::blocking::Client::new();
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(1800))
+        .build()
+        .map_err(|error| error.to_string())?;
     let mut response = client.get(url).send().map_err(bos_request_error)?;
     let response_status = response.status();
 
@@ -5962,7 +5967,11 @@ fn download_resumable_to_file(
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
 
-    let client = reqwest::blocking::Client::new();
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(1800))
+        .build()
+        .map_err(|error| error.to_string())?;
     let mut metadata = validate_partial_download_version(
         output_path,
         partial_path,
@@ -7387,6 +7396,7 @@ async fn download_template_asset(
     download_id: String,
 ) -> Result<DownloadedTemplateAsset, String> {
     let file_name = validate_template_video_file_name(&file_name)?;
+    let log_file_name = file_name.clone();
     if object_path.replace('\\', "/").split('/').next_back() != Some(file_name.as_str()) {
         return Err("Template asset path does not match its file name".to_string());
     }
@@ -7445,6 +7455,12 @@ async fn download_template_asset(
     .await
     .map_err(|error| error.to_string())?;
     let _ = remove_download_task(&download_id);
+    if let Err(ref error) = result {
+        app_log_error(format!(
+            "[template-asset] download failed: file={} error={}",
+            log_file_name, error
+        ));
+    }
     result
 }
 
@@ -8616,6 +8632,18 @@ fn write_custom_template_upload_state(
     fs::rename(&staging_path, &state_path).map_err(|error| format!("更新上传状态失败：{error}"))
 }
 
+/// ZIP 条目超过 4GiB 时必须显式开启 `large_file`，否则 zip 2.x 会在写入 4GiB 后
+/// 报 “Large file option has not been set”，并在收尾阶段触发库内部的断言 panic。
+fn stored_zip_options(size: u64) -> zip::write::SimpleFileOptions {
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored);
+    if size > zip::ZIP64_BYTES_THR {
+        options.large_file(true)
+    } else {
+        options
+    }
+}
+
 /// 内层素材包 assets.zip：top.mov、可选的 bottom.mp4，以及模板预览视频 template.mp4。
 fn build_inner_assets_zip(template_dir: &Path, assets_dir: &Path) -> Result<PathBuf, String> {
     let inner_path = template_dir.join(".inner-assets.zip.tmp");
@@ -8636,12 +8664,11 @@ fn build_inner_assets_zip(template_dir: &Path, assets_dir: &Path) -> Result<Path
             if !path.is_file() {
                 continue;
             }
+            let size = fs::metadata(&path)
+                .map_err(|error| format!("读取模板素材大小失败（{}）：{error}", path.display()))?
+                .len();
             writer
-                .start_file(
-                    name,
-                    zip::write::SimpleFileOptions::default()
-                        .compression_method(zip::CompressionMethod::Stored),
-                )
+                .start_file(name, stored_zip_options(size))
                 .map_err(|error| format!("写入内层素材包失败：{error}"))?;
             let mut source = fs::File::open(&path)
                 .map_err(|error| format!("读取模板素材失败（{}）：{error}", path.display()))?;
@@ -8698,12 +8725,11 @@ fn add_custom_template_assets_to_zip(
                 continue;
             }
             let archive_name = relative.to_string_lossy().replace('\\', "/");
+            let size = fs::metadata(&path)
+                .map_err(|error| format!("读取模板素材大小失败（{}）：{error}", path.display()))?
+                .len();
             writer
-                .start_file(
-                    archive_name,
-                    zip::write::SimpleFileOptions::default()
-                        .compression_method(zip::CompressionMethod::Stored),
-                )
+                .start_file(archive_name, stored_zip_options(size))
                 .map_err(|error| format!("写入素材压缩包失败：{error}"))?;
             let mut source = fs::File::open(&path)
                 .map_err(|error| format!("读取模板素材失败（{}）：{error}", path.display()))?;
@@ -8936,17 +8962,19 @@ async fn prepare_custom_template_upload(
                 .map_err(|error| format!("创建素材压缩包失败：{error}"))?;
             let mut writer = zip::ZipWriter::new(file);
             // 外层包结构：assets.zip（内层）+ 其他素材平铺。
+            let inner_size = fs::metadata(&inner_zip)
+                .map_err(|error| format!("读取内层素材包大小失败：{error}"))?
+                .len();
             writer
-                .start_file(
-                    "assets.zip",
-                    zip::write::SimpleFileOptions::default()
-                        .compression_method(zip::CompressionMethod::Stored),
-                )
+                .start_file("assets.zip", stored_zip_options(inner_size))
                 .map_err(|error| format!("写入内层素材包失败：{error}"))?;
             let mut inner = fs::File::open(&inner_zip)
                 .map_err(|error| format!("读取内层素材包失败：{error}"))?;
             io::copy(&mut inner, &mut writer)
                 .map_err(|error| format!("压缩内层素材包失败：{error}"))?;
+            drop(inner);
+            // 内层包已经完整写入外层，立即删除内层临时包，降低打包时的磁盘峰值。
+            let _ = fs::remove_file(&inner_zip);
             add_custom_template_assets_to_zip(&mut writer, &assets_dir, &assets_dir)?;
             writer
                 .finish()
@@ -9016,7 +9044,7 @@ fn read_custom_template_upload_chunk(
     chunk_index: u64,
     chunk_size: u64,
 ) -> Result<tauri::ipc::Response, String> {
-    const MAX_CHUNK_SIZE: u64 = 20 * 1024 * 1024;
+    const MAX_CHUNK_SIZE: u64 = 200 * 1024 * 1024;
     if chunk_size == 0 || chunk_size > MAX_CHUNK_SIZE {
         return Err("上传分片大小无效".to_string());
     }
@@ -9044,6 +9072,55 @@ fn read_custom_template_upload_chunk(
     file.read_exact(&mut bytes)
         .map_err(|error| format!("读取上传分片失败：{error}"))?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+// 分片校验和由 Rust 直接从文件计算，避免 WebView 大缓冲哈希失败/缓冲区串用，
+// 保证后端校验的哈希一定对应源文件内容。
+#[tauri::command]
+fn custom_template_upload_chunk_sha256(
+    local_template_key: String,
+    file_type: String,
+    chunk_index: u64,
+    chunk_size: u64,
+) -> Result<String, String> {
+    const MAX_CHUNK_SIZE: u64 = 200 * 1024 * 1024;
+    if chunk_size == 0 || chunk_size > MAX_CHUNK_SIZE {
+        return Err("上传分片大小无效".to_string());
+    }
+    let template_dir = custom_template_upload_dir(&local_template_key)?;
+    let file_name = match file_type.as_str() {
+        "xml" => ".upload-template.xml",
+        "cover" => "cover.png",
+        "assets" => "assets.zip",
+        _ => return Err("上传文件类型无效".to_string()),
+    };
+    let path = template_dir.join(file_name);
+    let mut file = fs::File::open(&path)
+        .map_err(|error| format!("读取上传文件失败（{file_name}）：{error}"))?;
+    let file_size = file.metadata().map_err(|error| error.to_string())?.len();
+    let start = chunk_index
+        .checked_mul(chunk_size)
+        .ok_or_else(|| "上传分片序号无效".to_string())?;
+    if start >= file_size {
+        return Err("上传分片超出文件范围".to_string());
+    }
+    let length = (file_size - start).min(chunk_size);
+    file.seek(SeekFrom::Start(start))
+        .map_err(|error| format!("定位上传分片失败：{error}"))?;
+    let mut hasher = Sha256::new();
+    let mut remaining = length;
+    let mut buffer = vec![0u8; 1024 * 1024];
+    while remaining > 0 {
+        let want = remaining.min(buffer.len() as u64) as usize;
+        let read = file.read(&mut buffer[..want])
+            .map_err(|error| format!("读取上传分片失败：{error}"))?;
+        if read == 0 {
+            return Err("读取上传分片失败：文件提前结束".to_string());
+        }
+        hasher.update(&buffer[..read]);
+        remaining -= read as u64;
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 fn bos_upload_mp4_path(file_path: &str) -> Result<PathBuf, String> {
@@ -10174,6 +10251,7 @@ pub fn run() {
             prepare_custom_template_upload,
             save_custom_template_upload_state,
             read_custom_template_upload_chunk,
+            custom_template_upload_chunk_sha256,
             get_bos_upload_file_size,
             get_bos_upload_file_sha256,
             read_bos_upload_file_chunk,
