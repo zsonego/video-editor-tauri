@@ -2486,7 +2486,16 @@ fn ensure_aicut_output_dir() -> Result<PathBuf, String> {
     Ok(output_dir)
 }
 
-const INTERVIEW_TRANSCODE_PARAMS: &str = r#"{"width":1920,"height":1080,"bit_rate":8000000}"#;
+const INTERVIEW_TRANSCODE_BIT_RATE: u64 = 8_000_000;
+
+fn interview_transcode_params(width: u32, height: u32) -> Result<String, String> {
+    if !matches!((width, height), (1920, 1080) | (1080, 1920)) {
+        return Err("采访视频转码分辨率无效".to_string());
+    }
+    Ok(format!(
+        r#"{{"width":{width},"height":{height},"bit_rate":{INTERVIEW_TRANSCODE_BIT_RATE}}}"#
+    ))
+}
 
 fn sanitize_interview_transcode_stem(value: &str) -> String {
     let sanitized = value
@@ -5621,7 +5630,10 @@ fn update_project_output_xml(
     resolution: &str,
     video_bitrate: u64,
 ) -> Result<String, String> {
-    if !matches!(resolution, "1920*1080" | "2560*1440" | "3840*2160") {
+    if !matches!(
+        resolution,
+        "1920*1080" | "1080*1920" | "2560*1440" | "1440*2560" | "3840*2160" | "2160*3840"
+    ) {
         return Err("导出分辨率不受支持".to_string());
     }
     if video_bitrate == 0 || video_bitrate > 200_000_000 {
@@ -7612,8 +7624,11 @@ fn ensure_default_output_dir() -> Result<String, String> {
 async fn transcode_special_interview_video(
     composer: tauri::State<'_, ComposerState>,
     input_path: String,
+    width: u32,
+    height: u32,
 ) -> Result<String, String> {
     let composer = composer.inner().clone();
+    let json_params = interview_transcode_params(width, height)?;
     tauri::async_runtime::spawn_blocking(move || {
         let input_path = bos_upload_mp4_path(&input_path)?;
         let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
@@ -7629,17 +7644,13 @@ async fn transcode_special_interview_video(
             "[composer] interview transcode input={} output={} params={}",
             input_path.display(),
             output_path.display(),
-            INTERVIEW_TRANSCODE_PARAMS
+            json_params
         ));
 
         let result = composer
             .lock()
             .map_err(|error| error.to_string())?
-            .transcode_video(
-                &input_path_text,
-                &output_path_text,
-                INTERVIEW_TRANSCODE_PARAMS,
-            )
+            .transcode_video(&input_path_text, &output_path_text, &json_params)
             .and_then(|_| {
                 let metadata = fs::symlink_metadata(&output_path)
                     .map_err(|error| format!("读取采访视频转码结果失败：{error}"))?;
@@ -10398,6 +10409,9 @@ mod tests {
         assert_eq!(second.matches("<output").count(), 1);
         assert!(second.contains(r#"<output video-bitrate="6500000" resolution="2560*1440"/>"#));
         assert!(!second.contains("35000000"));
+
+        let portrait = update_project_output_xml(&second, "1080*1920", 5_000_000).unwrap();
+        assert!(portrait.contains(r#"<output video-bitrate="5000000" resolution="1080*1920"/>"#));
         assert!(update_project_output_xml(xml, "2048*1080", 5_000_000).is_err());
         assert!(update_project_output_xml(xml, "1920*1080", 0).is_err());
     }
@@ -10962,9 +10976,14 @@ mod tests {
         );
         assert_eq!(output.parent(), Some(output_dir.as_path()));
         assert_eq!(
-            INTERVIEW_TRANSCODE_PARAMS,
+            interview_transcode_params(1920, 1080).unwrap(),
             r#"{"width":1920,"height":1080,"bit_rate":8000000}"#
         );
+        assert_eq!(
+            interview_transcode_params(1080, 1920).unwrap(),
+            r#"{"width":1080,"height":1920,"bit_rate":8000000}"#
+        );
+        assert!(interview_transcode_params(1280, 720).is_err());
     }
 
     #[test]

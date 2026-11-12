@@ -90,6 +90,7 @@ import {
 import { createTimedMediaTrackPlayer } from '../utils/timedMediaTrack';
 import {
   DEFAULT_VIDEO_EXPORT_OPTION,
+  orientVideoExportResolution,
   parseVideoExportDictionary,
 } from '../utils/videoExportOptions';
 import {
@@ -419,6 +420,12 @@ const trackVolumePopupStyle = reactive({
   top: '0px',
   left: '0px',
 });
+const activeInterviewSegmentId = ref('');
+const interviewSegmentPopupStyle = reactive({
+  top: '0px',
+  left: '0px',
+});
+let interviewSegmentPopupHideTimer = null;
 const trackVolumeProgressRef = ref(null);
 const trackVolumeDragging = ref(false);
 function toggleAudioDropdown(clipId, event) {
@@ -585,6 +592,12 @@ async function getNarrationTrackFallbackSource(clip, { attempt = 0 } = {}) {
 
 function getNarrationTrackClipVolume(clip) {
   const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
+  if (clip?.segmentId) {
+    const segmentVolume = Number(
+      trackVolumes[clip.segmentId] ?? clip.segmentVolume ?? 50,
+    );
+    return Math.max(0, Math.min(1, (rowVolume * segmentVolume) / 10000));
+  }
   if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
     return Math.max(0, Math.min(1, rowVolume / 100));
   }
@@ -689,6 +702,60 @@ function toggleTrackVolumePopup(trackId, event) {
 
   trackVolumePopupStyle.left = `${left}px`;
   trackVolumePopupStyle.top = `${top}px`;
+}
+
+function cancelInterviewSegmentPopupHide() {
+  if (!interviewSegmentPopupHideTimer) return;
+  window.clearTimeout(interviewSegmentPopupHideTimer);
+  interviewSegmentPopupHideTimer = null;
+}
+
+function hideInterviewSegmentPopup() {
+  cancelInterviewSegmentPopupHide();
+  activeInterviewSegmentId.value = '';
+}
+
+function scheduleInterviewSegmentPopupHide() {
+  cancelInterviewSegmentPopupHide();
+  interviewSegmentPopupHideTimer = window.setTimeout(() => {
+    interviewSegmentPopupHideTimer = null;
+    activeInterviewSegmentId.value = '';
+  }, 160);
+}
+
+function showInterviewSegmentPopup(group, event) {
+  cancelInterviewSegmentPopupHide();
+  activeInterviewSegmentId.value = group.id;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const popupWidth = 286;
+  const popupHeight = 132;
+  const viewportGap = 8;
+  const left = Math.max(
+    viewportGap,
+    Math.min(
+      rect.left + rect.width / 2 - popupWidth / 2,
+      window.innerWidth - popupWidth - viewportGap,
+    ),
+  );
+  const top = rect.top - popupHeight - 8 >= viewportGap
+    ? rect.top - popupHeight - 8
+    : rect.bottom + 8;
+  interviewSegmentPopupStyle.left = `${left}px`;
+  interviewSegmentPopupStyle.top = `${top}px`;
+}
+
+function setInterviewSegmentVolume(group, value) {
+  if (projectAudioControlsLocked.value || !group) return;
+  const normalized = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
+  trackVolumes[group.id] = normalized;
+  syncNarrationAudioPreviewVolume();
+  queueProjectAudioPatch({
+    interviewSegmentUpdates: [{
+      mediaAssetId: group.mediaAssetId,
+      segmentIndex: group.segmentIndex,
+      volume: normalized,
+    }],
+  });
 }
 
 function adjustTrackVolume(trackId, change) {
@@ -1338,6 +1405,48 @@ const narrationTimelineClips = computed(() =>
     ? getInterviewTimelineClips(activeTemplateLocalInfo.value?.xmlContent)
     : narrationScenePlan.value?.clips || [],
 );
+const interviewSegmentGroups = computed(() => {
+  const groups = new Map();
+  for (const clip of narrationTimelineClips.value) {
+    if (!clip.segmentId) continue;
+    if (!groups.has(clip.segmentId)) {
+      groups.set(clip.segmentId, {
+        id: clip.segmentId,
+        mediaAssetId: clip.mediaAssetId,
+        segmentIndex: clip.segmentIndex,
+        prompt: clip.prompt,
+        volume: clip.segmentVolume,
+        startTimeMs: clip.segmentStartTimeMs,
+        endTimeMs: clip.segmentEndTimeMs,
+        clips: [],
+      });
+    }
+    groups.get(clip.segmentId).clips.push(clip);
+  }
+
+  return Array.from(groups.values()).map((group) => {
+    const duration = Math.max(1, group.endTimeMs - group.startTimeMs);
+    return {
+      ...group,
+      style: getNarrationClipStyle(group, activeTemplateDurationMs.value),
+      clips: group.clips.map((clip) => ({
+        ...clip,
+        style: getNarrationClipStyle(
+          {
+            startTimeMs: clip.startTimeMs - group.startTimeMs,
+            endTimeMs: clip.endTimeMs - group.startTimeMs,
+          },
+          duration,
+        ),
+      })),
+    };
+  });
+});
+const activeInterviewSegmentGroup = computed(() =>
+  interviewSegmentGroups.value.find(
+    (group) => group.id === activeInterviewSegmentId.value,
+  ) || null,
+);
 const narrationTrackClips = computed(() =>
   narrationTimelineClips.value.map((clip) => ({
     ...clip,
@@ -1372,6 +1481,8 @@ const audioTrackRows = computed(() => [
     label: '旁白音频',
     selectable: true,
     timed: true,
+    grouped: interviewSegmentGroups.value.length > 0,
+    groups: interviewSegmentGroups.value,
     clips: narrationTrackClips.value,
   },
 ]);
@@ -2367,12 +2478,17 @@ function resetNarrationScenePlan() {
   activeAudioDropdownClipId.value = '';
   hoveredAudioOption.value = null;
   activeTrackVolumeId.value = '';
+  hideInterviewSegmentPopup();
   audioTimelinePlayheadTime.value = 0;
   for (const clipId of Object.keys(narrationAudioSelections)) {
     delete narrationAudioSelections[clipId];
   }
   for (const trackId of Object.keys(trackVolumes)) {
-    if (trackId.startsWith('narration-clip-') || trackId.startsWith('interview-clip-')) {
+    if (
+      trackId.startsWith('narration-clip-') ||
+      trackId.startsWith('interview-clip-') ||
+      trackId.startsWith('interview-segment-')
+    ) {
       delete trackVolumes[trackId];
     }
   }
@@ -2417,6 +2533,9 @@ function hydrateProjectAudioVolumes() {
   for (const clip of narrationTimelineClips.value) {
     if (clip.volumeAdjustable !== false) trackVolumes[clip.id] = clip.volume ?? 100;
     if (clip.selectedOptionId) narrationAudioSelections[clip.id] = clip.selectedOptionId;
+  }
+  for (const group of interviewSegmentGroups.value) {
+    trackVolumes[group.id] = group.volume ?? 50;
   }
 }
 
@@ -5107,8 +5226,14 @@ async function uploadSpecialMediaAsset(segment) {
     cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
     specialMediaAssetTranscodingIds.add(uploadKey);
     try {
+      const templateResolution = activeTemplateResolution.value;
+      const portrait = Number(templateResolution?.height) > Number(templateResolution?.width);
       transcodedFilePath = String(
-        await invoke('transcode_special_interview_video', { inputPath: filePath }),
+        await invoke('transcode_special_interview_video', {
+          inputPath: filePath,
+          width: portrait ? 1080 : 1920,
+          height: portrait ? 1920 : 1080,
+        }),
       ).trim();
     } finally {
       if (specialMediaAssetControllers.get(uploadKey) === controller) {
@@ -7937,7 +8062,10 @@ function handleExportResolutionChange() {
 }
 
 function getSelectedExportVideoSettings() {
-  const resolution = String(selectedExportResolutionOption.value?.resolution || '').trim();
+  const resolution = orientVideoExportResolution(
+    selectedExportResolutionOption.value?.resolution,
+    activeTemplateResolution.value,
+  );
   const videoBitrate = Number(selectedExportBitrateOption.value?.bps);
   if (!resolution || !Number.isSafeInteger(videoBitrate) || videoBitrate <= 0) {
     throw new Error('请选择有效的导出分辨率和码率');
@@ -9680,6 +9808,7 @@ function handleWorkspaceClick() {
   hoveredAudioOption.value = null;
   hoveredSubtitleClip.value = null;
   activeTrackVolumeId.value = '';
+  hideInterviewSegmentPopup();
 }
 
 // 初始化页面数据、窗口监听和播放器尺寸观察。
@@ -9714,6 +9843,7 @@ onMounted(() => {
 
 // 离开页面时释放全局监听、定时器和本地视频 URL。
 onBeforeUnmount(() => {
+  cancelInterviewSegmentPopupHide();
   cancelSpecialMediaAssetProcessing();
   void projectAudioWriter.flush().catch((error) => console.error('[project-audio] final save failed:', error));
   pendingNarrationScenePlanTaskId = '';
@@ -11092,91 +11222,124 @@ onBeforeUnmount(() => {
                                 : '暂无旁白音频'
                           }}
                         </span>
-                        <div
-                          v-for="clip in trackRow.clips"
-                          :key="clip.id"
-                          class="editor-track-clip audio-track-clip"
-                          :class="`is-${clip.tone}`"
-                          :style="clip.style"
-                        >
-                          <div class="audio-clip-content">
-                            <button
-                              v-if="trackRow.selectable && clip.selectable !== false"
-                              type="button"
-                              class="audio-dropdown-trigger"
-                              :class="{
-                                'is-open':
-                                  activeAudioDropdownClipId === clip.id,
-                              }"
-                              :aria-expanded="
-                                activeAudioDropdownClipId === clip.id
-                              "
-                              :aria-label="`${clip.name}音频选择`"
-                              :title="
-                                getSelectedNarrationAudio(clip.id)?.audioText ||
-                                clip.name
-                              "
-                              :disabled="
-                                projectAudioControlsLocked || !clip.options.length
-                              "
-                              @click.stop="toggleAudioDropdown(clip.id, $event)"
-                              @pointerdown.stop
+                        <template v-if="trackRow.grouped">
+                          <div
+                            v-for="group in trackRow.groups"
+                            :key="group.id"
+                            class="interview-segment-group"
+                            :class="{
+                              'is-active': activeInterviewSegmentId === group.id,
+                            }"
+                            :style="group.style"
+                            @mouseenter="showInterviewSegmentPopup(group, $event)"
+                            @mouseleave="scheduleInterviewSegmentPopupHide"
+                          >
+                            <div
+                              v-for="clip in group.clips"
+                              :key="clip.id"
+                              class="editor-track-clip audio-track-clip interview-segment-clip"
+                              :class="`is-${clip.tone}`"
+                              :style="clip.style"
                             >
-                              <span class="audio-dropdown-selection">
-                                {{
-                                  getSelectedNarrationAudio(clip.id)?.label ||
-                                  '暂无音频'
-                                }}
-                              </span>
-                              <span
-                                v-if="clip.volumeAdjustable !== false"
-                                class="clip-volume-icon"
-                                :class="{
-                                  'is-active': activeTrackVolumeId === clip.id,
-                                }"
-                                role="button"
-                                tabindex="0"
-                                :aria-label="`${clip.name}音量设置`"
-                                :title="`${clip.name}音量设置`"
-                                @click.stop="
-                                  toggleTrackVolumePopup(clip.id, $event)
-                                "
-                                @keydown.enter.stop.prevent="
-                                  toggleTrackVolumePopup(clip.id, $event)
-                                "
-                                @pointerdown.stop
-                              >
-                                <AppIcon name="audio_settings" :size="12" />
-                              </span>
-                              <AppIcon name="expand_more" :size="11" />
-                            </button>
-                            <span v-else class="audio-fixed-clip-name">
-                              <span class="audio-fixed-clip-label">
-                                {{ clip.name }}
-                              </span>
-                              <span
-                                v-if="clip.volumeAdjustable !== false"
-                                class="clip-volume-icon"
-                                :class="{
-                                  'is-active': activeTrackVolumeId === clip.id,
-                                }"
-                                role="button"
-                                tabindex="0"
-                                :aria-label="`${clip.name}音量设置`"
-                                :title="`${clip.name}音量设置`"
-                                @click.stop="
-                                  toggleTrackVolumePopup(clip.id, $event)
-                                "
-                                @keydown.enter.stop.prevent="
-                                  toggleTrackVolumePopup(clip.id, $event)
-                                "
-                                @pointerdown.stop
-                              >
-                                <AppIcon name="audio_settings" :size="12" />
-                              </span>
-                            </span>
+                              <div class="audio-clip-content">
+                                <span class="audio-fixed-clip-name">
+                                  <span class="audio-fixed-clip-label">
+                                    {{ clip.name }}
+                                  </span>
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                        </div>
+                        </template>
+                        <template v-else>
+                          <div
+                            v-for="clip in trackRow.clips"
+                            :key="clip.id"
+                            class="editor-track-clip audio-track-clip"
+                            :class="`is-${clip.tone}`"
+                            :style="clip.style"
+                          >
+                            <div class="audio-clip-content">
+                              <button
+                                v-if="trackRow.selectable && clip.selectable !== false"
+                                type="button"
+                                class="audio-dropdown-trigger"
+                                :class="{
+                                  'is-open':
+                                    activeAudioDropdownClipId === clip.id,
+                                }"
+                                :aria-expanded="
+                                  activeAudioDropdownClipId === clip.id
+                                "
+                                :aria-label="`${clip.name}音频选择`"
+                                :title="
+                                  getSelectedNarrationAudio(clip.id)?.audioText ||
+                                  clip.name
+                                "
+                                :disabled="
+                                  projectAudioControlsLocked || !clip.options.length
+                                "
+                                @click.stop="
+                                  toggleAudioDropdown(clip.id, $event)
+                                "
+                                @pointerdown.stop
+                              >
+                                <span class="audio-dropdown-selection">
+                                  {{
+                                    getSelectedNarrationAudio(clip.id)?.label ||
+                                    '暂无音频'
+                                  }}
+                                </span>
+                                <span
+                                  v-if="clip.volumeAdjustable !== false"
+                                  class="clip-volume-icon"
+                                  :class="{
+                                    'is-active': activeTrackVolumeId === clip.id,
+                                  }"
+                                  role="button"
+                                  tabindex="0"
+                                  :aria-label="`${clip.name}音量设置`"
+                                  :title="`${clip.name}音量设置`"
+                                  @click.stop="
+                                    toggleTrackVolumePopup(clip.id, $event)
+                                  "
+                                  @keydown.enter.stop.prevent="
+                                    toggleTrackVolumePopup(clip.id, $event)
+                                  "
+                                  @pointerdown.stop
+                                >
+                                  <AppIcon name="audio_settings" :size="12" />
+                                </span>
+                                <AppIcon name="expand_more" :size="11" />
+                              </button>
+                              <span v-else class="audio-fixed-clip-name">
+                                <span class="audio-fixed-clip-label">
+                                  {{ clip.name }}
+                                </span>
+                                <span
+                                  v-if="clip.volumeAdjustable !== false"
+                                  class="clip-volume-icon"
+                                  :class="{
+                                    'is-active': activeTrackVolumeId === clip.id,
+                                  }"
+                                  role="button"
+                                  tabindex="0"
+                                  :aria-label="`${clip.name}音量设置`"
+                                  :title="`${clip.name}音量设置`"
+                                  @click.stop="
+                                    toggleTrackVolumePopup(clip.id, $event)
+                                  "
+                                  @keydown.enter.stop.prevent="
+                                    toggleTrackVolumePopup(clip.id, $event)
+                                  "
+                                  @pointerdown.stop
+                                >
+                                  <AppIcon name="audio_settings" :size="12" />
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+                        </template>
                       </div>
                       <button
                         type="button"
@@ -11244,6 +11407,45 @@ onBeforeUnmount(() => {
                             <AppIcon name="remove" :size="12" />
                           </button>
                         </div>
+                      </div>
+                    </Teleport>
+
+                    <Teleport to="body">
+                      <div
+                        v-if="activeInterviewSegmentGroup"
+                        class="interview-segment-popup"
+                        :style="interviewSegmentPopupStyle"
+                        @mouseenter="cancelInterviewSegmentPopupHide"
+                        @mouseleave="scheduleInterviewSegmentPopupHide"
+                        @click.stop
+                        @pointerdown.stop
+                      >
+                        <div class="interview-segment-popup-heading">
+                          店内采访段落 {{ activeInterviewSegmentGroup.segmentIndex + 1 }}
+                        </div>
+                        <p class="interview-segment-prompt">
+                          {{ activeInterviewSegmentGroup.prompt || '暂无采访提示' }}
+                        </p>
+                        <label class="interview-segment-volume-row">
+                          <span>段落音量</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="1"
+                            :value="trackVolumes[activeInterviewSegmentGroup.id] ?? 50"
+                            :disabled="projectAudioControlsLocked"
+                            @input="
+                              setInterviewSegmentVolume(
+                                activeInterviewSegmentGroup,
+                                $event.target.value,
+                              )
+                            "
+                          />
+                          <strong>
+                            {{ trackVolumes[activeInterviewSegmentGroup.id] ?? 50 }}
+                          </strong>
+                        </label>
                       </div>
                     </Teleport>
 
@@ -12722,6 +12924,36 @@ onBeforeUnmount(() => {
   background: rgba(16, 185, 129, 0.2);
 }
 
+.interview-segment-group {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 3px;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid rgba(147, 197, 253, 0.58);
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.16);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.interview-segment-group:hover,
+.interview-segment-group.is-active {
+  z-index: 2;
+  border-color: rgba(147, 197, 253, 0.95);
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.18);
+}
+
+.interview-segment-group > .interview-segment-clip {
+  top: 2px;
+  bottom: 2px;
+  min-width: 2px;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+
 .audio-track-clip.is-music {
   border-color: rgba(56, 189, 248, 0.58);
   background: rgba(14, 165, 233, 0.22);
@@ -12733,8 +12965,59 @@ onBeforeUnmount(() => {
 }
 
 .audio-track-clip.is-interview-video {
-  border-color: rgba(251, 146, 60, 0.62);
-  background: rgba(249, 115, 22, 0.24);
+  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.interview-segment-popup {
+  position: fixed;
+  z-index: 1003;
+  width: 286px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid rgba(96, 165, 250, 0.46);
+  border-radius: 8px;
+  color: rgba(226, 232, 240, 0.94);
+  background: #111827;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
+}
+
+.interview-segment-popup-heading {
+  margin-bottom: 7px;
+  color: rgba(147, 197, 253, 0.98);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.interview-segment-prompt {
+  max-height: 46px;
+  margin: 0 0 9px;
+  overflow: auto;
+  color: rgba(203, 213, 225, 0.82);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.interview-segment-volume-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 26px;
+  align-items: center;
+  gap: 8px;
+  color: rgba(226, 232, 240, 0.86);
+  font-size: 10px;
+}
+
+.interview-segment-volume-row input {
+  width: 100%;
+  min-width: 0;
+  accent-color: #60a5fa;
+}
+
+.interview-segment-volume-row strong {
+  color: #ffffff;
+  font-size: 10px;
+  text-align: right;
 }
 
 .subtitle-track-clip {

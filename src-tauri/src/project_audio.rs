@@ -52,6 +52,8 @@ pub(super) struct AudioPatch {
     clips: Option<Vec<RecordingClip>>,
     #[serde(default)]
     clip_updates: Vec<ClipUpdate>,
+    #[serde(default)]
+    interview_segment_updates: Vec<InterviewSegmentVolumeUpdate>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -73,6 +75,14 @@ struct ClipUpdate {
     volume: Option<u8>,
     filepath: Option<String>,
     option_id: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InterviewSegmentVolumeUpdate {
+    media_asset_id: String,
+    segment_index: usize,
+    volume: u8,
 }
 
 #[derive(Deserialize)]
@@ -462,7 +472,8 @@ pub(super) fn patch_xml(xml: &str, patch: &AudioPatch) -> Result<String, String>
             ));
         }
     }
-    Ok(replace_ranges(xml, edits))
+    let updated = replace_ranges(xml, edits);
+    patch_interview_segment_volumes(&updated, &patch.interview_segment_updates)
 }
 
 pub(super) fn project_template(project_root: &Path, project_dir: &Path) -> Result<PathBuf, String> {
@@ -836,6 +847,83 @@ fn interview_sub_target<'a>(
         return Err("采访 asset-id 没有唯一对应的录音 clip 或当前分类视频 asset".into());
     }
     Ok((candidates[0], voice_only))
+}
+
+fn contains_area_asset(node: &Element, asset_id: &str) -> bool {
+    node.children.iter().any(|child| {
+        (child.name == "area" && child.attr("asset-id") == asset_id)
+            || contains_area_asset(child, asset_id)
+    })
+}
+
+fn patch_interview_segment_volumes(
+    xml: &str,
+    updates: &[InterviewSegmentVolumeUpdate],
+) -> Result<String, String> {
+    if updates.is_empty() {
+        return Ok(xml.to_string());
+    }
+    let root = parse(xml)?;
+    let timeline_clips: Vec<_> = root
+        .child("clips")
+        .into_iter()
+        .flat_map(|node| &node.children)
+        .filter(|node| node.name == "clip")
+        .collect();
+    let mut edits: HashMap<(usize, usize), (Range<usize>, String)> = HashMap::new();
+
+    for update in updates {
+        if update.media_asset_id.trim().is_empty() || update.volume > 100 {
+            return Err("采访段落音量必须在 0 到 100 之间".into());
+        }
+        let (group, segment) =
+            interview_group_segment(&root, update.media_asset_id.trim(), update.segment_index)?;
+        let sub_segments: Vec<_> = segment
+            .children
+            .iter()
+            .filter(|node| node.name == "subSegments")
+            .collect();
+        if sub_segments.is_empty() {
+            return Err("采访段落没有可设置音量的子片段".into());
+        }
+        let xml_volume = u16::from(update.volume) * 2;
+        let xml_volume = xml_volume.to_string();
+
+        for sub in sub_segments {
+            let (media_target, voice_only) = interview_sub_target(&root, group, sub)?;
+            if voice_only {
+                edits.insert(
+                    (media_target.range.start, media_target.range.end),
+                    (
+                        media_target.range.clone(),
+                        with_attrs(xml, media_target, &[("volumn", xml_volume.clone())]),
+                    ),
+                );
+                continue;
+            }
+
+            let asset_id = sub.attr("asset-id");
+            let matches: Vec<_> = timeline_clips
+                .iter()
+                .copied()
+                .filter(|clip| contains_area_asset(clip, asset_id))
+                .collect();
+            if matches.is_empty() {
+                return Err(format!("采访视频 {} 没有对应的时间线 clip", asset_id));
+            }
+            for clip in matches {
+                edits.insert(
+                    (clip.range.start, clip.range.end),
+                    (
+                        clip.range.clone(),
+                        with_attrs(xml, clip, &[("audio-volume", xml_volume.clone())]),
+                    ),
+                );
+            }
+        }
+    }
+
+    Ok(replace_ranges(xml, edits.into_values().collect()))
 }
 
 fn patch_interview_avatar_xml(xml: &str, patch: &InterviewAvatarPatch) -> Result<String, String> {
@@ -2118,6 +2206,49 @@ mod tests {
         assert!(updated.contains("<filepath>https://example.test/new.mp3</filepath>"));
         assert!(updated.contains(r#"volumn="0" data-audio-option="option-2""#));
         assert_eq!(updated.matches("<ducking").count(), 1);
+    }
+
+    #[test]
+    fn interview_segment_volume_updates_audio_and_video_targets_with_double_xml_scale() {
+        let updated = patch_xml(
+            INTERVIEW_XML,
+            &patch(serde_json::json!({
+                "interviewSegmentUpdates": [{
+                    "mediaAssetId": "group",
+                    "segmentIndex": 0,
+                    "volume": 37
+                }]
+            })),
+        )
+        .unwrap();
+        assert!(updated.contains(r#"id="audio-1" starttime="1000" endtime="2000" volumn="74""#));
+        assert!(updated.contains(r#"<clip id="c" audio-volume="74">"#));
+        assert!(updated.contains(r#"id="audio-2" starttime="8000" endtime="10000" volumn="40""#));
+
+        let updated = patch_xml(
+            &updated,
+            &patch(serde_json::json!({
+                "interviewSegmentUpdates": [{
+                    "mediaAssetId": "group",
+                    "segmentIndex": 0,
+                    "volume": 80
+                }]
+            })),
+        )
+        .unwrap();
+        assert!(updated.contains(r#"volumn="160""#));
+        assert!(updated.contains(r#"audio-volume="160""#));
+        assert!(patch_xml(
+            INTERVIEW_XML,
+            &patch(serde_json::json!({
+                "interviewSegmentUpdates": [{
+                    "mediaAssetId": "group",
+                    "segmentIndex": 0,
+                    "volume": 101
+                }]
+            })),
+        )
+        .is_err());
     }
 
     #[test]

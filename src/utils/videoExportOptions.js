@@ -17,6 +17,32 @@ function normalizeResolutionLabel(value) {
   return String(value || '').trim().toUpperCase().replaceAll(' ', '');
 }
 
+function parseResolution(value) {
+  if (value && typeof value === 'object') {
+    const width = Number(value.width);
+    const height = Number(value.height);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  const match = String(value || '').trim().match(/^(\d+)\s*[xX*×]\s*(\d+)$/);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+export function orientVideoExportResolution(resolution, templateResolution) {
+  const target = parseResolution(resolution);
+  const template = parseResolution(templateResolution);
+  if (!target || !template) return String(resolution || '').trim();
+
+  const targetIsPortrait = target.height > target.width;
+  const templateIsPortrait = template.height > template.width;
+  if (targetIsPortrait === templateIsPortrait || template.height === template.width) {
+    return `${target.width}*${target.height}`;
+  }
+  return `${target.height}*${target.width}`;
+}
+
 function parseBitrates(value) {
   const seen = new Set();
   return String(value || '').split(',').flatMap((item) => {

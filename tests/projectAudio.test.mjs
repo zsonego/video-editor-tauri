@@ -106,9 +106,26 @@ test('new narration defaults to first choice; saved downloaded choice and volume
 
 const interval = { index: 0, startTimeMs: 5000, endTimeMs: 8000 };
 test('rapid clip selection and volume changes merge without overwriting paths', () => {
-  const merged = mergeProjectAudioPatches({ clipUpdates: [{ ...interval, filepath: 'https://example.test/b.mp3', optionId: 'b' }] }, { recordingVolume: 50, clipUpdates: [{ ...interval, volume: 23 }] });
+  const merged = mergeProjectAudioPatches(
+    {
+      clipUpdates: [{ ...interval, filepath: 'https://example.test/b.mp3', optionId: 'b' }],
+      interviewSegmentUpdates: [{ mediaAssetId: 'interview', segmentIndex: 0, volume: 35 }],
+    },
+    {
+      recordingVolume: 50,
+      clipUpdates: [{ ...interval, volume: 23 }],
+      interviewSegmentUpdates: [
+        { mediaAssetId: 'interview', segmentIndex: 0, volume: 42 },
+        { mediaAssetId: 'interview', segmentIndex: 1, volume: 70 },
+      ],
+    },
+  );
   assert.equal(merged.recordingVolume, 50);
   assert.deepEqual(merged.clipUpdates, [{ ...interval, filepath: 'https://example.test/b.mp3', optionId: 'b', volume: 23 }]);
+  assert.deepEqual(merged.interviewSegmentUpdates, [
+    { mediaAssetId: 'interview', segmentIndex: 0, volume: 42 },
+    { mediaAssetId: 'interview', segmentIndex: 1, volume: 70 },
+  ]);
   const folded = mergeProjectAudioPatches({ clips: [{ startTimeMs: 5000, endTimeMs: 8000, filepath: 'a.mp3', volume: 100 }] }, merged);
   assert.equal(folded.clips[0].filepath, 'https://example.test/b.mp3');
   assert.equal(folded.clips[0].volume, 23);

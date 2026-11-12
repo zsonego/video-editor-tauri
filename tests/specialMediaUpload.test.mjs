@@ -60,6 +60,7 @@ function harness({
   applyResult = async () => {},
   xml = interviewXml,
   projectId = 'test-project',
+  templateResolution = { width: 1920, height: 1080 },
 } = {}) {
   let pickCount = 0;
   let uploadCount = 0;
@@ -68,6 +69,7 @@ function harness({
   const normalImports = [];
   const downloadPaths = [];
   const transcodePaths = [];
+  const transcodeRequests = [];
   const removedPaths = [];
   const hashPaths = [];
   const uploadPaths = [];
@@ -90,11 +92,13 @@ function harness({
     activeBackendProjectId: ref(projectId),
     activeProjectDir: ref(`/project/${projectId}`),
     activeTemplateLocalInfo: ref({ xmlContent: xml }),
+    activeTemplateResolution: ref(templateResolution),
     pickMp4VideoPath: async () => { pickCount += 1; return picker(); },
     invoke: async (command, args) => {
       if (command === 'transcode_special_interview_video') {
         transcodePaths.push(args.inputPath);
-        return transcode(args.inputPath);
+        transcodeRequests.push({ ...args });
+        return transcode(args.inputPath, args);
       }
       if (command === 'get_bos_upload_file_sha256') {
         hashPaths.push(args.filePath);
@@ -152,7 +156,7 @@ function harness({
     ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, materialImportRunning, materialProcessingBusy, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport, blockWhileMaterialImporting });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -264,6 +268,19 @@ test('the import button shows conversion status only while composer transcodes t
   await task;
   assert.equal(bindings.isSpecialMediaAssetTranscoding(segment), false);
   assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
+  assert.deepEqual(bindings.transcodeRequests, [{
+    inputPath: '/tmp/test-video.mp4', width: 1920, height: 1080,
+  }]);
+});
+
+test('portrait templates swap interview transcode width and height', async () => {
+  const bindings = harness({ templateResolution: { width: 1080, height: 1920 } });
+  await bindings.uploadSpecialMediaAsset(segment);
+
+  assert.deepEqual(bindings.transcodeRequests, [{
+    inputPath: '/tmp/test-video.mp4', width: 1080, height: 1920,
+  }]);
+  assert.deepEqual(bindings.errors, []);
 });
 
 test('cancelled selection, failed transcoding and failed hashing always restore the button', async () => {

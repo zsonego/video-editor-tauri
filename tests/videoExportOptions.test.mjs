@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   DEFAULT_VIDEO_EXPORT_OPTION,
+  orientVideoExportResolution,
   parseVideoExportDictionary,
 } from '../src/utils/videoExportOptions.js';
 
@@ -33,4 +34,23 @@ test('requires a successful response containing the 1080P and 5Mbps defaults', (
   assert.throws(() => parseVideoExportDictionary({ code: 0, data: [{
     dictCode: 1, dictSort: 1, dictLabel: '1080P', dictValue: '8,2.5', status: '0',
   }] }), /5Mbps/);
+});
+
+test('orients the selected export resolution to match portrait templates', () => {
+  assert.equal(
+    orientVideoExportResolution('1920*1080', '1080*1920'),
+    '1080*1920',
+  );
+  assert.equal(
+    orientVideoExportResolution('2560*1440', { width: 1080, height: 1920 }),
+    '1440*2560',
+  );
+  assert.equal(
+    orientVideoExportResolution('3840*2160', '1080×1920'),
+    '2160*3840',
+  );
+  assert.equal(
+    orientVideoExportResolution('1920*1080', '1920*1080'),
+    '1920*1080',
+  );
 });
