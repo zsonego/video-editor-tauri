@@ -86,6 +86,15 @@ export function mergeProjectAudioPatches(previous = {}, next = {}) {
     });
     merged.clipUpdates = [];
   }
+  const interviewUpdates = new Map();
+  for (const update of [
+    ...(previous.interviewSegmentUpdates || []),
+    ...(next.interviewSegmentUpdates || []),
+  ]) {
+    const key = `${String(update.mediaAssetId || '')}:${Number(update.segmentIndex)}`;
+    interviewUpdates.set(key, { ...interviewUpdates.get(key), ...update });
+  }
+  merged.interviewSegmentUpdates = Array.from(interviewUpdates.values());
   return merged;
 }
 

@@ -11,6 +11,8 @@ export function createTimedMediaTrackPlayer({
   setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
   clearTimer = (timer) => globalThis.clearTimeout(timer),
   metadataTimeoutMs = 15000,
+  maxFallbackAttempts = 1,
+  getFallbackSource = null,
   getVolume = () => 1,
   onTime = () => {},
   onPlayingChange = () => {},
@@ -116,7 +118,13 @@ export function createTimedMediaTrackPlayer({
     frame = requestFrame(tick);
   };
 
-  const startClip = async (clip, startTimeMs, token) => {
+  const startClip = async (
+    clip,
+    startTimeMs,
+    token,
+    fallbackAttempt = 0,
+    attemptedSources = new Set(),
+  ) => {
     releaseMedia();
     const candidate = createMedia?.(clip);
     if (!candidate) throw new Error(`${clip.name || '轨道片段'}无法创建播放器`);
@@ -124,9 +132,44 @@ export function createTimedMediaTrackPlayer({
     activeClip = clip;
     candidate.preload = 'auto';
     candidate.src = clip.source;
+    attemptedSources.add(String(clip.source || ''));
+
+    const retryWithFallback = async (error) => {
+      if (
+        typeof getFallbackSource !== 'function' ||
+        fallbackAttempt >= Math.max(0, Number(maxFallbackAttempts) || 0)
+      ) {
+        return false;
+      }
+      let fallbackSource;
+      try {
+        fallbackSource = String(await getFallbackSource(clip, {
+          attempt: fallbackAttempt,
+          error,
+          source: clip.source,
+        }) || '').trim();
+      } catch (fallbackError) {
+        throw new Error(
+          `${clip.name || '轨道片段'}备用地址获取失败：${fallbackError?.message || String(fallbackError)}`,
+        );
+      }
+      if (token !== generation) return true;
+      if (!fallbackSource || attemptedSources.has(fallbackSource)) return false;
+      releaseMedia();
+      await startClip(
+        { ...clip, source: fallbackSource },
+        startTimeMs,
+        token,
+        fallbackAttempt + 1,
+        attemptedSources,
+      );
+      return true;
+    };
+
     try {
       await waitForMetadata(candidate, token);
     } catch (error) {
+      if (await retryWithFallback(error)) return;
       throw new Error(`${clip.name || '轨道片段'}加载失败：${error?.message || String(error)}`);
     }
     if (token !== generation || media !== candidate) return;
@@ -134,6 +177,17 @@ export function createTimedMediaTrackPlayer({
     const relativeSeconds = Math.max(0, (startTimeMs - clip.startTimeMs) / 1000);
     try { candidate.currentTime = relativeSeconds; } catch { /* Metadata is ready; play() will surface unusable media. */ }
     candidate.volume = clampVolume(getVolume(clip));
+    try {
+      await candidate.play();
+    } catch (error) {
+      if (await retryWithFallback(error)) return;
+      throw new Error(`${clip.name || '轨道片段'}播放失败：${error?.message || String(error)}`);
+    }
+    if (token !== generation || media !== candidate) {
+      candidate.pause?.();
+      return;
+    }
+
     candidate.onended = () => {
       if (token !== generation || media !== candidate) return;
       cancelScheduledFrame();
@@ -144,15 +198,6 @@ export function createTimedMediaTrackPlayer({
       startGap(endedAt, clip.endTimeMs, token);
     };
     candidate.onerror = () => fail(new Error(`${clip.name || '轨道片段'}播放失败`), token);
-    try {
-      await candidate.play();
-    } catch (error) {
-      throw new Error(`${clip.name || '轨道片段'}播放失败：${error?.message || String(error)}`);
-    }
-    if (token !== generation || media !== candidate) {
-      candidate.pause?.();
-      return;
-    }
 
     const tick = () => {
       if (token !== generation || !playing || media !== candidate) return;

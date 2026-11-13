@@ -20,14 +20,18 @@ const code = descriptor.scriptSetup.content;
 const require = createRequire(import.meta.url);
 const { JSDOM } = createRequire(require.resolve('fabric/node'))('jsdom');
 const DOMParser = new JSDOM('').window.DOMParser;
-const state = script.scriptSetupAst.filter((node) => node.type === 'VariableDeclaration')
-  .flatMap((node) => node.declarations).find((node) => node.id.name === 'specialMediaAssetUploadIds');
+const stateSource = (name) => {
+  const state = script.scriptSetupAst.filter((node) => node.type === 'VariableDeclaration')
+    .flatMap((node) => node.declarations).find((node) => node.id.name === name);
+  assert.ok(state, `missing component state: ${name}`);
+  return code.slice(state.init.start, state.init.end);
+};
 const functionSource = (name) => {
   const node = script.scriptSetupAst.find((node) => node.type === 'FunctionDeclaration' && node.id.name === name);
   assert.ok(node, `missing component function: ${name}`);
   return code.slice(node.start, node.end);
 };
-const functions = ['isSpecialMediaAssetUploading', 'uploadSpecialMediaSourceToBos', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
+const functions = ['isSpecialMediaAssetUploading', 'isSpecialMediaAssetTranscoding', 'uploadSpecialMediaSourceToBos', 'uploadSpecialMediaAsset', 'cancelSpecialMediaAssetProcessing', 'requestOneClickImport', 'blockWhileMaterialImporting', 'isSuccessfulBosPresignedUrlResponse', 'normalizeBackendId'].map(functionSource).join('\n');
 const parsers = runInNewContext(`
   ${['parseMediaAssetElement', 'parseTemplateSegments', 'parseTemplateSegmentsFromText', 'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue'].map(functionSource).join('\n')}
   ({ parseTemplateSegments, parseTemplateSegmentsFromText });
@@ -35,6 +39,7 @@ const parsers = runInNewContext(`
 
 const selectedFileSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const returnedUrl = 'https://bos.example.test/download.mp4';
+const transcodedPath = '/aicut/output/test-video_1794356895123.mp4';
 const completedResult = { result: 0, description: 'ok', data: { status: 'completed', task_id: 'video-task', segments: [] } };
 const interviewXml = `<xmeml><template>
   <media-asset id="xml-interview" name="普通分类" />
@@ -45,7 +50,9 @@ const interviewXml = `<xmeml><template>
 </template></xmeml>`;
 function harness({
   picker = async () => '/tmp/test-video.mp4',
+  transcode = async () => transcodedPath,
   hash = async () => selectedFileSha256,
+  remove = async () => {},
   upload = async () => ({}),
   download = async () => ({ code: 0, data: { url: returnedUrl } }),
   submit = async () => ({ code: 0, data: { taskId: 'video-task' } }),
@@ -53,13 +60,19 @@ function harness({
   applyResult = async () => {},
   xml = interviewXml,
   projectId = 'test-project',
+  templateResolution = { width: 1920, height: 1080 },
 } = {}) {
   let pickCount = 0;
   let uploadCount = 0;
   const errors = [];
+  const infos = [];
   const normalImports = [];
   const downloadPaths = [];
+  const transcodePaths = [];
+  const transcodeRequests = [];
+  const removedPaths = [];
   const hashPaths = [];
+  const uploadPaths = [];
   const logs = [];
   const submissions = [];
   const statusCalls = [];
@@ -67,7 +80,9 @@ function harness({
   const sourceTaskIds = [];
   const activeProjectReadOnly = ref(false);
   const context = {
+    computed,
     reactive,
+    ref,
     AbortController,
     assertNarrationVideoResponse,
     throwIfNarrationVideoAborted,
@@ -77,11 +92,23 @@ function harness({
     activeBackendProjectId: ref(projectId),
     activeProjectDir: ref(`/project/${projectId}`),
     activeTemplateLocalInfo: ref({ xmlContent: xml }),
+    activeTemplateResolution: ref(templateResolution),
     pickMp4VideoPath: async () => { pickCount += 1; return picker(); },
     invoke: async (command, args) => {
-      assert.equal(command, 'get_bos_upload_file_sha256');
-      hashPaths.push(args.filePath);
-      return hash(args.filePath);
+      if (command === 'transcode_special_interview_video') {
+        transcodePaths.push(args.inputPath);
+        transcodeRequests.push({ ...args });
+        return transcode(args.inputPath, args);
+      }
+      if (command === 'get_bos_upload_file_sha256') {
+        hashPaths.push(args.filePath);
+        return hash(args.filePath);
+      }
+      if (command === 'delete_special_interview_transcode_video') {
+        removedPaths.push(args.filePath);
+        return remove(args.filePath);
+      }
+      throw new Error(`unexpected native command: ${command}`);
     },
     getStoredUploadBucket: () => 'test-video',
     getStoredTenantId: () => 'test-tenant',
@@ -92,7 +119,11 @@ function harness({
       secretAccessKey: 'test-sk', sessionToken: 'test-token',
     }),
     createRandomBosVideoFileName: () => 'test.mp4',
-    uploadLocalMp4ToBos: async (options) => { uploadCount += 1; return upload(options); },
+    uploadLocalMp4ToBos: async (options) => {
+      uploadCount += 1;
+      uploadPaths.push(options.filePath);
+      return upload(options);
+    },
     encodeBase64Url: (value) => Buffer.from(value, 'utf8').toString('base64url'),
     getBosDownloadUrl: async (path) => { downloadPaths.push(path); return download(path); },
     submitNarrationVideo: async (data, options) => {
@@ -108,26 +139,33 @@ function harness({
       await applyResult(...args);
     },
     requestOneClickImportTarget: (target) => normalImports.push(target),
-    systemMessage: { error: (message) => errors.push(message) },
-    console: { log: (...args) => logs.push(args), error() {} },
+    systemMessage: {
+      error: (message) => errors.push(message),
+      info: (message) => infos.push(message),
+    },
+    console: { log: (...args) => logs.push(args), error() {}, warn() {} },
   };
   const bindings = runInNewContext(`
-    const specialMediaAssetUploadIds = ${code.slice(state.init.start, state.init.end)};
+    const specialMediaAssetUploadIds = ${stateSource('specialMediaAssetUploadIds')};
+    const specialMediaAssetTranscodingIds = ${stateSource('specialMediaAssetTranscodingIds')};
+    const interviewAvatarProcessingIds = reactive(new Set());
+    const materialImportRunning = ref(false);
+    const materialProcessingBusy = ${stateSource('materialProcessingBusy')};
     const specialMediaAssetControllers = new Map();
     ${functions}
-    ({ specialMediaAssetUploadIds, isSpecialMediaAssetUploading, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport });
+    ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, materialImportRunning, materialProcessingBusy, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport, blockWhileMaterialImporting });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, normalImports, downloadPaths, hashPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
 const segment = { id: 'interview', sourceId: 'xml-interview', special: true };
 
-function findImportButton(node) {
-  if (node.tag === 'button' && node.props?.some((prop) => prop.name === 'on' && prop.exp?.content === 'requestOneClickImport(style)')) return node;
+function findImportButton(node, clickExpression = 'requestOneClickImport(style)') {
+  if (node.tag === 'button' && node.props?.some((prop) => prop.name === 'on' && prop.exp?.content === clickExpression)) return node;
   for (const child of node.children || []) {
-    const found = findImportButton(child);
+    const found = findImportButton(child, clickExpression);
     if (found) return found;
   }
 }
@@ -140,6 +178,7 @@ const buttonHtml = (bindings) => renderToString(createSSRApp({
     style: segment, collection: { isGroup: false }, activeProjectReadOnly: bindings.activeProjectReadOnly,
     isSegmentFullyImported: () => false,
     isSpecialMediaAssetUploading: bindings.isSpecialMediaAssetUploading,
+    isSpecialMediaAssetTranscoding: bindings.isSpecialMediaAssetTranscoding,
     requestOneClickImport() {},
   }),
   render: renderButton,
@@ -178,12 +217,88 @@ test('import button is disabled and spinning until the cache query settles; dupl
   assert.match(idle, /一键导入/);
 });
 
-test('cancelled file selection and failed hashing always restore the button', async () => {
+test('special interview processing blocks project preview and export until processing settles', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  const bindings = harness({ status: () => { started(); return pending; } });
+
+  assert.equal(bindings.materialProcessingBusy.value, false);
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+
+  assert.equal(bindings.materialProcessingBusy.value, true);
+  assert.equal(bindings.blockWhileMaterialImporting(), true);
+  assert.deepEqual(bindings.infos, ['素材正在处理中，请等待当前素材处理完成']);
+
+  finish(completedResult);
+  await task;
+  assert.equal(bindings.materialProcessingBusy.value, false);
+  assert.equal(bindings.blockWhileMaterialImporting(), false);
+});
+
+test('project preview and export buttons use the combined material processing gate', () => {
+  for (const clickExpression of ['handleSidebarVideoPreview', 'showExportConfirmation']) {
+    const actionButton = findImportButton(descriptor.template.ast, clickExpression);
+    assert.ok(actionButton, `missing action button: ${clickExpression}`);
+    const disabled = actionButton.props.find(
+      (prop) => prop.name === 'bind' && prop.arg?.content === 'disabled',
+    );
+    assert.match(disabled?.exp?.content || '', /materialProcessingBusy/);
+  }
+});
+
+test('the import button shows conversion status only while composer transcodes the selected file', async () => {
+  let finish;
+  let started;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const entered = new Promise((resolve) => { started = resolve; });
+  const bindings = harness({ transcode: () => { started(); return pending; } });
+  const task = bindings.uploadSpecialMediaAsset(segment);
+  await entered;
+
+  assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
+  assert.equal(bindings.isSpecialMediaAssetTranscoding(segment), true);
+  const converting = await buttonHtml(bindings);
+  assert.match(converting, /转换中\.\.\./);
+  assert.match(converting, /start-editing-spinner/);
+
+  finish(transcodedPath);
+  await task;
+  assert.equal(bindings.isSpecialMediaAssetTranscoding(segment), false);
+  assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
+  assert.deepEqual(bindings.transcodeRequests, [{
+    inputPath: '/tmp/test-video.mp4', width: 1920, height: 1080,
+  }]);
+});
+
+test('portrait templates swap interview transcode width and height', async () => {
+  const bindings = harness({ templateResolution: { width: 1080, height: 1920 } });
+  await bindings.uploadSpecialMediaAsset(segment);
+
+  assert.deepEqual(bindings.transcodeRequests, [{
+    inputPath: '/tmp/test-video.mp4', width: 1080, height: 1920,
+  }]);
+  assert.deepEqual(bindings.errors, []);
+});
+
+test('cancelled selection, failed transcoding and failed hashing always restore the button', async () => {
   const cancelled = harness({ picker: async () => '' });
   await cancelled.uploadSpecialMediaAsset(segment);
   assert.equal(cancelled.isSpecialMediaAssetUploading(segment), false);
   assert.equal(cancelled.submissions.length, 0);
   assert.equal(cancelled.errors.length, 0);
+
+  const transcodeFailed = harness({
+    transcode: async () => { throw new Error('transcode failed'); },
+  });
+  await transcodeFailed.uploadSpecialMediaAsset(segment);
+  assert.equal(transcodeFailed.isSpecialMediaAssetUploading(segment), false);
+  assert.equal(transcodeFailed.isSpecialMediaAssetTranscoding(segment), false);
+  assert.deepEqual(transcodeFailed.errors, ['transcode failed']);
+  assert.deepEqual(transcodeFailed.hashPaths, []);
+  assert.deepEqual(transcodeFailed.removedPaths, []);
 
   const failed = harness({ hash: async () => { throw new Error('hash failed'); } });
   await failed.uploadSpecialMediaAsset(segment);
@@ -191,6 +306,7 @@ test('cancelled file selection and failed hashing always restore the button', as
   assert.deepEqual(failed.errors, ['hash failed']);
   assert.equal(failed.submissions.length, 0);
   assert.equal(failed.logs.length, 0);
+  assert.deepEqual(failed.removedPaths, [], 'a successful transcode is retained when later processing fails');
   assert.doesNotMatch(await buttonHtml(failed), /<button[^>]*\sdisabled(?:[\s>])/);
 });
 
@@ -213,7 +329,9 @@ test('file hash and current project XML produce a video-submit payload without v
   assert.equal(bindings.uploadCount, 0);
   assert.deepEqual(bindings.downloadPaths, []);
   assert.deepEqual(bindings.statusCalls, ['video-task']);
-  assert.deepEqual(bindings.hashPaths, ['/tmp/test-video.mp4']);
+  assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
+  assert.deepEqual(bindings.hashPaths, [transcodedPath]);
+  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
   assert.equal(bindings.appliedResults.length, 1);
   assert.equal(bindings.appliedResults[0][0], completedResult);
   assert.equal(bindings.appliedResults[0][1], 'xml-interview');
@@ -242,6 +360,7 @@ test('code 1 uploads to BOS, resubmits with videoUrl, then starts status polling
   });
   await bindings.uploadSpecialMediaAsset(segment);
   assert.equal(bindings.uploadCount, 1);
+  assert.deepEqual(bindings.uploadPaths, [transcodedPath]);
   assert.deepEqual(bindings.downloadPaths, [
     Buffer.from('test-video/test-tenant/666/tmp/test.mp4', 'utf8').toString('base64url'),
   ]);
@@ -253,6 +372,7 @@ test('code 1 uploads to BOS, resubmits with videoUrl, then starts status polling
   });
   assert.deepEqual(bindings.statusCalls, ['uploaded-video-task']);
   assert.deepEqual(bindings.logs, [[completedResult]]);
+  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
 });
 
 test('code 1 upload failure stops before the second submit and status query', async () => {
@@ -265,6 +385,18 @@ test('code 1 upload failure stops before the second submit and status query', as
   assert.equal(bindings.submissions.length, 1);
   assert.equal(bindings.statusCalls.length, 0);
   assert.deepEqual(bindings.errors, ['upload failed']);
+  assert.deepEqual(bindings.removedPaths, [], 'the converted file is retained after processing failure');
+});
+
+test('successful processing attempts cleanup without turning a cleanup failure into an import failure', async () => {
+  const bindings = harness({
+    remove: async () => { throw new Error('cleanup failed'); },
+  });
+  await bindings.uploadSpecialMediaAsset(segment);
+
+  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
+  assert.deepEqual(bindings.errors, []);
+  assert.deepEqual(bindings.logs, [[completedResult]]);
 });
 
 test('file SHA-256 is normalized to lowercase and must contain exactly 64 hexadecimal characters', async () => {
@@ -334,6 +466,10 @@ for (const [name, options, message] of [
     assert.ok(bindings.errors[0].includes(message));
     assert.equal(bindings.logs.length, 0);
     if (name !== 'failed task') assert.equal(bindings.statusCalls.length, 0);
+    if (name !== 'missing template segments') {
+      assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
+      assert.deepEqual(bindings.removedPaths, []);
+    }
   });
 }
 
