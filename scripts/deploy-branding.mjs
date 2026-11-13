@@ -1,4 +1,6 @@
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadEnv } from 'vite';
 
 export const projectRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -33,21 +35,54 @@ export function createTauriInvocation(args, {
     }
   }
   const isMacOS = target ? target.endsWith('-apple-darwin') : platform === 'darwin';
-  // Keep Windows installer identity and non-build commands unchanged.
-  if (!isMacOS || !['dev', 'build', 'bundle'].includes(args[0])) {
+  const isWindows = target
+    ? /-windows-(?:msvc|gnu|gnullvm)$/.test(target)
+    : platform === 'win32';
+  if ((!isMacOS && !isWindows) || !['dev', 'build', 'bundle'].includes(args[0])) {
     return { args: [...args], envOverrides: {} };
   }
 
   const brand = resolveDeploymentBrand({
     mode: args[0] === 'dev' ? 'development' : 'production', rootDir, env,
   });
-  const config = JSON.stringify({
-    productName: brand.productName,
-    bundle: { macOS: { bundleName: brand.productName } },
-  });
+  let config;
+  if (isMacOS) {
+    config = {
+      productName: brand.productName,
+      bundle: { macOS: { bundleName: brand.productName } },
+    };
+  } else {
+    let windows = [];
+    try {
+      const baseConfig = JSON.parse(
+        readFileSync(join(rootDir, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+      );
+      windows = Array.isArray(baseConfig?.app?.windows)
+        ? baseConfig.app.windows
+        : [];
+    } catch {
+      // Tests and custom workspaces may not include the base config.
+    }
+    const windowTitle = brand.deployTarget === 'custom' ? '' : '艾咔';
+    config = {
+      productName: brand.productName,
+      app: {
+        windows: windows.length
+          ? windows.map((window, index) => (
+              index === 0 ? { ...window, title: windowTitle } : window
+            ))
+          : [{ title: windowTitle }],
+      },
+    };
+  }
   // Append after other config overlays, but before args forwarded to the app.
   return {
-    args: [...args.slice(0, insertAt), '--config', config, ...args.slice(insertAt)],
+    args: [
+      ...args.slice(0, insertAt),
+      '--config',
+      JSON.stringify(config),
+      ...args.slice(insertAt),
+    ],
     envOverrides: { VITE_DEPLOY_TARGET: brand.deployTarget },
   };
 }

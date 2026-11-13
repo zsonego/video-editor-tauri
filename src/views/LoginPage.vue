@@ -17,7 +17,7 @@ import boxImage from '../assets/box.png';
 import logoImage from '../assets/logo1.png';
 import userAgreementText from '../assets/user-agreement.txt?raw';
 import AppIcon from '../components/AppIcon.vue';
-import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
+import { IS_CUSTOM_DEPLOY, resolveDeployTitle } from '../config/deployTarget';
 
 const emit = defineEmits(['login']);
 
@@ -537,7 +537,7 @@ function confirmTenantSelection() {
 }
 
 onMounted(() => {
-  document.title = '登录 - 艾咔';
+  document.title = resolveDeployTitle('登录 - 艾咔');
   ensureTerminalUuid();
   ensureTerminalInfo();
 });

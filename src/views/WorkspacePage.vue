@@ -105,7 +105,7 @@ import logoImage from '../assets/logo.png';
 import AccountCenterMenu from '../components/AccountCenterMenu.vue';
 import WholeVideoPreviewModal from '../components/WholeVideoPreviewModal.vue';
 import AppIcon from '../components/AppIcon.vue';
-import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
+import { IS_CUSTOM_DEPLOY, resolveDeployTitle } from '../config/deployTarget';
 
 const VideoTransformer = defineAsyncComponent(
   () => import('../components/VideoTransformer.vue'),
@@ -5210,7 +5210,7 @@ async function uploadSpecialMediaAsset(segment) {
   specialMediaAssetControllers.set(uploadKey, controller);
   specialMediaAssetUploadIds.add(uploadKey);
   let transcodedFilePath = '';
-  let processingSucceeded = false;
+  let fileSha256 = '';
   const assertCurrent = () => {
     if (String(activeBackendProjectId.value || '').trim() !== projectId ||
         projectDir !== activeProjectDir.value) controller.abort();
@@ -5228,13 +5228,13 @@ async function uploadSpecialMediaAsset(segment) {
     try {
       const templateResolution = activeTemplateResolution.value;
       const portrait = Number(templateResolution?.height) > Number(templateResolution?.width);
-      transcodedFilePath = String(
-        await invoke('transcode_special_interview_video', {
-          inputPath: filePath,
-          width: portrait ? 1080 : 1920,
-          height: portrait ? 1920 : 1080,
-        }),
-      ).trim();
+      const preparedVideo = await invoke('transcode_special_interview_video', {
+        inputPath: filePath,
+        width: portrait ? 1080 : 1920,
+        height: portrait ? 1920 : 1080,
+      });
+      transcodedFilePath = String(preparedVideo?.filePath || '').trim();
+      fileSha256 = String(preparedVideo?.fileSha256 || '').trim().toLowerCase();
     } finally {
       if (specialMediaAssetControllers.get(uploadKey) === controller) {
         specialMediaAssetTranscodingIds.delete(uploadKey);
@@ -5244,9 +5244,6 @@ async function uploadSpecialMediaAsset(segment) {
     if (!transcodedFilePath) {
       throw new Error('采访视频转码完成，但未返回输出文件路径');
     }
-    const fileSha256 = String(
-      await invoke('get_bos_upload_file_sha256', { filePath: transcodedFilePath }),
-    ).trim().toLowerCase();
     assertCurrent();
     if (!/^[0-9a-f]{64}$/.test(fileSha256)) {
       throw new Error('上传视频的 SHA-256 计算结果无效');
@@ -5296,25 +5293,12 @@ async function uploadSpecialMediaAsset(segment) {
       taskId,
     );
     assertCurrent();
-    processingSucceeded = true;
     console.log(completed);
   } catch (error) {
     if (controller.signal.aborted || error?.name === 'AbortError') return;
     console.error('[special-media-asset] video processing failed:', error);
     systemMessage.error(error?.message || '采访视频处理失败');
   } finally {
-    if (processingSucceeded && transcodedFilePath) {
-      try {
-        await invoke('delete_special_interview_transcode_video', {
-          filePath: transcodedFilePath,
-        });
-      } catch (cleanupError) {
-        console.warn(
-          '[special-media-asset] failed to clean transcoded video:',
-          cleanupError,
-        );
-      }
-    }
     if (specialMediaAssetControllers.get(uploadKey) === controller) {
       specialMediaAssetControllers.delete(uploadKey);
       specialMediaAssetUploadIds.delete(uploadKey);
@@ -9814,7 +9798,7 @@ function handleWorkspaceClick() {
 // 初始化页面数据、窗口监听和播放器尺寸观察。
 onMounted(() => {
   const shouldOpenDraftLibrary = route.query.open === 'draft-library';
-  document.title = '艾咔 · AICut - 视频快速剪辑软件';
+  document.title = resolveDeployTitle('艾咔 · AICut - 视频快速剪辑软件');
   document.documentElement.classList.add('dark');
   window.addEventListener('resize', schedulePlayerResize);
   if (window.ResizeObserver) {
@@ -12393,8 +12377,7 @@ onBeforeUnmount(() => {
                 {{ project.title }}
               </div>
               <div class="text-[10px] text-white/60">
-                {{ statusMeta(project.status).detail }} ·
-                {{ project.duration }} · {{ project.time }}
+                {{ statusMeta(project.status).detail }} · {{ project.time }}
               </div>
             </div>
             <div
