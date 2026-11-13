@@ -1302,6 +1302,8 @@ struct ComposerRuntime {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     compose_with_options: Option<ComposerComposeWithOptionsFn>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
+    transcode: Option<ComposerTranscodeFn>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     cleanup: Option<ComposerCleanupFn>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     get_last_error: Option<ComposerGetLastErrorFn>,
@@ -1338,6 +1340,14 @@ type ComposerComposeFn = unsafe extern "C" fn(
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 type ComposerComposeWithOptionsFn = unsafe extern "C" fn(
     *const c_char,
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    Option<ComposerProgressCallback>,
+    *mut c_void,
+) -> c_int;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+type ComposerTranscodeFn = unsafe extern "C" fn(
     *const c_char,
     *const c_char,
     *const c_char,
@@ -1494,6 +1504,8 @@ impl ComposerRuntime {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             compose_with_options: None,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
+            transcode: None,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             cleanup: None,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             get_last_error: None,
@@ -1590,6 +1602,21 @@ impl ComposerRuntime {
                     Err(error) => {
                         app_log_error(format!(
                             "[composer] composer_compose_with_options unavailable: {error}"
+                        ));
+                        None
+                    }
+                }
+            };
+            app_log_info("[composer] resolving composer_transcode");
+            let transcode: Option<ComposerTranscodeFn> = unsafe {
+                match library.get(b"composer_transcode\0") {
+                    Ok(symbol) => {
+                        app_log_info("[composer] composer_transcode resolved");
+                        Some(*symbol)
+                    }
+                    Err(error) => {
+                        app_log_info(format!(
+                            "[composer] composer_transcode unavailable; interview preprocessing will remain disabled: {error}"
                         ));
                         None
                     }
@@ -1714,6 +1741,7 @@ impl ComposerRuntime {
                 _library: Some(library),
                 compose,
                 compose_with_options,
+                transcode,
                 cleanup: Some(cleanup),
                 get_last_error,
                 get_last_cmd,
@@ -1899,6 +1927,61 @@ impl ComposerRuntime {
                 export_id,
             );
             app_log_error("[composer] compose requested on unsupported platform");
+            Err("Composer 动态库当前只支持 macOS 和 Windows".to_string())
+        }
+    }
+
+    fn transcode_video(
+        &self,
+        input_path: &str,
+        output_path: &str,
+        json_params: &str,
+    ) -> Result<(), String> {
+        if let Some(error) = &self.init_error {
+            return Err(error.clone());
+        }
+
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let Some(transcode) = self.transcode else {
+                return Err(
+                    "当前 Composer 动态库尚未提供 composer_transcode 接口，请更新动态库"
+                        .to_string(),
+                );
+            };
+            let input_path =
+                CString::new(input_path).map_err(|_| "转码输入路径包含非法字符".to_string())?;
+            let output_path =
+                CString::new(output_path).map_err(|_| "转码输出路径包含非法字符".to_string())?;
+            let json_params =
+                CString::new(json_params).map_err(|_| "转码参数包含非法字符".to_string())?;
+            let result = unsafe {
+                transcode(
+                    input_path.as_ptr(),
+                    output_path.as_ptr(),
+                    json_params.as_ptr(),
+                    None,
+                    std::ptr::null_mut(),
+                )
+            };
+            if result == 0 {
+                return Ok(());
+            }
+
+            let last_error = self.composer_last_error_text();
+            if last_error.trim().is_empty()
+                || last_error == "composer_get_last_error 函数未加载"
+                || last_error == "composer_get_last_error 返回空指针"
+            {
+                Err(format!("采访视频转码失败（错误码 {result}）"))
+            } else {
+                Err(format!("采访视频转码失败（错误码 {result}）: {last_error}"))
+            }
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = (input_path, output_path, json_params);
             Err("Composer 动态库当前只支持 macOS 和 Windows".to_string())
         }
     }
@@ -2401,6 +2484,61 @@ fn ensure_aicut_output_dir() -> Result<PathBuf, String> {
     ));
     fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
     Ok(output_dir)
+}
+
+const INTERVIEW_TRANSCODE_BIT_RATE: u64 = 8_000_000;
+
+fn interview_transcode_params(width: u32, height: u32) -> Result<String, String> {
+    if !matches!((width, height), (1920, 1080) | (1080, 1920)) {
+        return Err("采访视频转码分辨率无效".to_string());
+    }
+    Ok(format!(
+        r#"{{"width":{width},"height":{height},"bit_rate":{INTERVIEW_TRANSCODE_BIT_RATE}}}"#
+    ))
+}
+
+fn sanitize_interview_transcode_stem(value: &str) -> String {
+    let sanitized = value
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect::<String>();
+    let sanitized = sanitized.trim_matches('_');
+    if sanitized.is_empty() {
+        "video".to_string()
+    } else {
+        sanitized.to_string()
+    }
+}
+
+fn interview_transcode_output_path(
+    output_dir: &Path,
+    input_path: &Path,
+    timestamp_ms: u128,
+) -> PathBuf {
+    let stem = input_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .map(sanitize_interview_transcode_stem)
+        .unwrap_or_else(|| "video".to_string());
+    let base_name = format!("{stem}_{timestamp_ms}");
+    let first = output_dir.join(format!("{base_name}.mp4"));
+    if !first.exists() {
+        return first;
+    }
+    for suffix in 1..=10_000u32 {
+        let candidate = output_dir.join(format!("{base_name}_{suffix}.mp4"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    output_dir.join(format!("{base_name}_overflow.mp4"))
 }
 
 fn sanitize_name(value: &str) -> String {
@@ -5112,19 +5250,45 @@ fn update_project_subtitles(
 }
 
 fn update_subtitle_default_inner(inner: &str, text: &str) -> String {
-    if let Some(default_start) = inner.find("<default>") {
-        let default_content_start = default_start + "<default>".len();
-        if let Some(relative_default_end) = inner[default_content_start..].find("</default>") {
-            let default_end = default_content_start + relative_default_end;
+    let escaped_text = escape_xml_text(text);
+    let mut search_start = 0usize;
+
+    while let Some(relative_start) = inner[search_start..].find("<default") {
+        let default_start = search_start + relative_start;
+        let after_name = inner[default_start + "<default".len()..].chars().next();
+        if !is_xml_name_boundary(after_name) {
+            search_start = default_start + "<default".len();
+            continue;
+        }
+
+        let Some(relative_tag_end) = inner[default_start..].find('>') else {
+            break;
+        };
+        let tag_end = default_start + relative_tag_end + 1;
+        let tag = &inner[default_start..tag_end];
+
+        if tag.trim_end().ends_with("/>") {
             return format!(
-                "{}{}{}",
-                &inner[..default_content_start],
-                escape_xml_text(text),
-                &inner[default_end..]
+                "{}<default>{}</default>{}",
+                &inner[..default_start],
+                escaped_text,
+                &inner[tag_end..]
             );
         }
+
+        if let Some(relative_close_start) = inner[tag_end..].find("</default>") {
+            let close_start = tag_end + relative_close_start;
+            return format!(
+                "{}{}{}",
+                &inner[..tag_end],
+                escaped_text,
+                &inner[close_start..]
+            );
+        }
+        break;
     }
-    format!("{inner}<default>{}</default>", escape_xml_text(text))
+
+    format!("{inner}<default>{escaped_text}</default>")
 }
 
 fn update_template_subtitle_default(
@@ -5473,7 +5637,10 @@ fn update_project_output_xml(
     resolution: &str,
     video_bitrate: u64,
 ) -> Result<String, String> {
-    if !matches!(resolution, "1920*1080" | "2560*1440" | "3840*2160") {
+    if !matches!(
+        resolution,
+        "1920*1080" | "1080*1920" | "2560*1440" | "1440*2560" | "3840*2160" | "2160*3840"
+    ) {
         return Err("导出分辨率不受支持".to_string());
     }
     if video_bitrate == 0 || video_bitrate > 200_000_000 {
@@ -7476,6 +7643,91 @@ async fn download_template_asset(
 #[tauri::command]
 fn ensure_default_output_dir() -> Result<String, String> {
     ensure_aicut_output_dir().map(|path| path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn transcode_special_interview_video(
+    composer: tauri::State<'_, ComposerState>,
+    input_path: String,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
+    let composer = composer.inner().clone();
+    let json_params = interview_transcode_params(width, height)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let input_path = bos_upload_mp4_path(&input_path)?;
+        let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
+            .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| format!("生成采访视频转码时间戳失败：{error}"))?
+            .as_millis();
+        let output_path = interview_transcode_output_path(&output_dir, &input_path, timestamp_ms);
+        let input_path_text = input_path.to_string_lossy().to_string();
+        let output_path_text = output_path.to_string_lossy().to_string();
+        app_log_info(format!(
+            "[composer] interview transcode input={} output={} params={}",
+            input_path.display(),
+            output_path.display(),
+            json_params
+        ));
+
+        let result = composer
+            .lock()
+            .map_err(|error| error.to_string())?
+            .transcode_video(&input_path_text, &output_path_text, &json_params)
+            .and_then(|_| {
+                let metadata = fs::symlink_metadata(&output_path)
+                    .map_err(|error| format!("读取采访视频转码结果失败：{error}"))?;
+                if !metadata.file_type().is_file() || metadata.len() == 0 {
+                    return Err("采访视频转码完成，但输出文件为空或无效".to_string());
+                }
+                fs::canonicalize(&output_path)
+                    .map_err(|error| format!("读取采访视频转码结果失败：{error}"))
+            });
+
+        match result {
+            Ok(path) => Ok(path.to_string_lossy().to_string()),
+            Err(error) => {
+                if output_path.exists() {
+                    if let Err(cleanup_error) = fs::remove_file(&output_path) {
+                        return Err(format!("{error}；清理不完整转码文件失败：{cleanup_error}"));
+                    }
+                }
+                Err(error)
+            }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn delete_special_interview_transcode_video(file_path: String) -> Result<(), String> {
+    let requested_path = PathBuf::from(file_path.trim());
+    if requested_path.as_os_str().is_empty() {
+        return Ok(());
+    }
+    let metadata = match fs::symlink_metadata(&requested_path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("读取采访视频转码文件失败：{error}")),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("采访视频转码清理目标无效".to_string());
+    }
+    let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
+        .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
+    let path = fs::canonicalize(&requested_path)
+        .map_err(|error| format!("读取采访视频转码文件失败：{error}"))?;
+    let is_mp4 = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"));
+    if path.parent() != Some(output_dir.as_path()) || !is_mp4 {
+        return Err("只能清理 aicut/output 目录下的采访转码 MP4 文件".to_string());
+    }
+    fs::remove_file(path).map_err(|error| format!("清理采访视频转码文件失败：{error}"))
 }
 
 #[tauri::command]
@@ -10226,6 +10478,8 @@ pub fn run() {
             inspect_template_video_files,
             download_template_asset,
             ensure_default_output_dir,
+            transcode_special_interview_video,
+            delete_special_interview_transcode_video,
             download_help_guide,
             create_project_workspace,
             clone_project_workspace,
@@ -10309,6 +10563,9 @@ mod tests {
         assert_eq!(second.matches("<output").count(), 1);
         assert!(second.contains(r#"<output video-bitrate="6500000" resolution="2560*1440"/>"#));
         assert!(!second.contains("35000000"));
+
+        let portrait = update_project_output_xml(&second, "1080*1920", 5_000_000).unwrap();
+        assert!(portrait.contains(r#"<output video-bitrate="5000000" resolution="1080*1920"/>"#));
         assert!(update_project_output_xml(xml, "2048*1080", 5_000_000).is_err());
         assert!(update_project_output_xml(xml, "1920*1080", 0).is_err());
     }
@@ -10858,6 +11115,32 @@ mod tests {
     }
 
     #[test]
+    fn builds_interview_transcode_output_name_from_source_and_timestamp() {
+        let output_dir = if cfg!(windows) {
+            PathBuf::from(r"C:\Users\aicut\output")
+        } else {
+            PathBuf::from("/Users/aicut/output")
+        };
+        let input = output_dir.join("店内 采访(原片).MP4");
+        let output = interview_transcode_output_path(&output_dir, &input, 1_794_356_895_123);
+
+        assert_eq!(
+            output.file_name().and_then(|value| value.to_str()),
+            Some("店内_采访_原片_1794356895123.mp4")
+        );
+        assert_eq!(output.parent(), Some(output_dir.as_path()));
+        assert_eq!(
+            interview_transcode_params(1920, 1080).unwrap(),
+            r#"{"width":1920,"height":1080,"bit_rate":8000000}"#
+        );
+        assert_eq!(
+            interview_transcode_params(1080, 1920).unwrap(),
+            r#"{"width":1080,"height":1920,"bit_rate":8000000}"#
+        );
+        assert!(interview_transcode_params(1280, 720).is_err());
+    }
+
+    #[test]
     fn parses_satisfied_content_range() {
         assert_eq!(
             parse_content_range("bytes 1024-2047/4096"),
@@ -11302,6 +11585,36 @@ mod tests {
         assert!(updated_xml.contains("<default>新标题 &amp; 内容</default>"));
         assert!(updated_xml.contains("<default>其他标题</default>"));
         assert!(!updated_xml.contains("<default>默认标题</default>"));
+    }
+
+    #[test]
+    fn fills_empty_paired_and_self_closing_subtitle_defaults() {
+        for empty_default in ["<default />", "<default></default>"] {
+            let template_xml = format!(
+                r#"<template>
+        <clips id="clips">
+            <clip id="clip-a">
+                <subtitle id="subtitle-a">{empty_default}</subtitle>
+            </clip>
+        </clips>
+    </template>"#
+            );
+            let subtitle = TemplateSubtitle {
+                clip_id: "clip-a".to_string(),
+                id: "subtitle-a".to_string(),
+                subtitle_type: None,
+                absolute_start_time: None,
+                duration: None,
+            };
+
+            let updated_xml =
+                update_template_subtitle_default(&template_xml, &subtitle, "你好 & 欢迎")
+                    .expect("updated template xml");
+
+            assert!(updated_xml.contains("<default>你好 &amp; 欢迎</default>"));
+            assert_eq!(updated_xml.matches("<default").count(), 1);
+            assert!(!updated_xml.contains("<default />"));
+        }
     }
 
     #[test]

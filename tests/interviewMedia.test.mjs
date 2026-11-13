@@ -24,9 +24,11 @@ const xml = `<template id="test"><tracks><track id="recording" volumn="75">
 <clip id="a2" starttime="145440" endtime="151600" volumn="40"><filepath /></clip>
 </track></tracks><media-asset id="same" name="普通"><default-asset><asset id="ordinary" filepath="/ordinary.mp4" /></default-asset></media-asset>
 <media-asset special="true" id="same" name="采访">
-<segments duration="17080" offset="79520"><subSegments asset-id="a1" start="0" end="1880" voiceOnly="true" /><subSegments asset-id="v1" start="1880" end="17080" voiceOnly="false" /></segments>
-<segments duration="22720" offset="128880"><subSegments asset-id="v2" start="0" end="16560" voiceOnly="false" /><subSegments asset-id="a2" start="16560" end="22720" voiceOnly="true" /></segments>
-<default-asset><asset id="v1" filepath="" /><asset id="v2" filepath="" /></default-asset></media-asset></template>`;
+<segments duration="17080" offset="79520" prompt="第一组采访问题"><subSegments asset-id="a1" start="0" end="1880" voiceOnly="true" /><subSegments asset-id="v1" start="1880" end="17080" voiceOnly="false" /></segments>
+<segments duration="22720" offset="128880" prompt="第二组采访问题"><subSegments asset-id="v2" start="0" end="16560" voiceOnly="false" /><subSegments asset-id="a2" start="16560" end="22720" voiceOnly="true" /></segments>
+<default-asset><asset id="v1" filepath="" /><asset id="v2" filepath="" /></default-asset></media-asset>
+<clips><clip id="video-clip-1" audio-volume="30"><area asset-id="v1" /></clip>
+<clip id="video-clip-2" audio-volume="40"><area asset-id="v2" /></clip></clips></template>`;
 const response = { code: 0, data: { status: 'completed', segments: [
   { sub_segments: [{ start: 0, end: 1880, voice_only: true, media_url: 'https://media.example.test/a1.wav?a=1&b=2' },
     { start: 1880, end: 17080, voice_only: false, media_url: 'https://media.example.test/v1.mp4?a=1&b=2' }] },
@@ -148,7 +150,28 @@ test('every special subSegment appears on the interview timeline at offset plus 
   assert.equal(clips[1].filepath, 'template/assets/DN001.mp4');
   assert.equal(clips[1].selectable, false);
   assert.equal(clips[1].volumeAdjustable, false);
-  assert.equal(clips[3].volume, 40);
+  assert.equal(clips[0].segmentId, clips[1].segmentId);
+  assert.notEqual(clips[1].segmentId, clips[2].segmentId);
+  assert.equal(clips[0].segmentVolume, 15);
+  assert.equal(clips[1].segmentVolume, 15);
+  assert.equal(clips[0].prompt, '第一组采访问题');
+  assert.equal(clips[2].prompt, '第二组采访问题');
+  assert.equal(clips[2].segmentVolume, 20);
+  assert.equal(clips[3].volume, 20);
+  assert.equal(clips.every((clip) => clip.selectable === false), true);
+  assert.equal(clips.every((clip) => clip.volumeAdjustable === false), true);
+});
+
+test('interview segment volume defaults to 50 when XML volume attributes are absent', () => {
+  const clips = getInterviewTimelineClips(
+    placeholderXml
+      .replaceAll(' volumn="30"', '')
+      .replaceAll(' volumn="40"', '')
+      .replaceAll(' audio-volume="30"', '')
+      .replaceAll(' audio-volume="40"', ''),
+    DOMParser,
+  );
+  assert.deepEqual(clips.map((clip) => clip.segmentVolume), [50, 50, 50, 50]);
 });
 
 test('special timeline resolves filled audio and video resources without changing segment timing', () => {
@@ -177,6 +200,39 @@ const bindingCode = (name) => {
     .flatMap((item) => item.declarations).find((item) => item.id.name === name);
   return descriptor.scriptSetup.content.slice(node.init.start, node.init.end);
 };
+
+test('segment volume control updates the shared UI value and queues one segment patch', () => {
+  const patches = [];
+  const trackVolumes = reactive({});
+  const projectAudioControlsLocked = ref(false);
+  let syncCalls = 0;
+  const setInterviewSegmentVolume = runInNewContext(
+    `${functionCode('setInterviewSegmentVolume')}\nsetInterviewSegmentVolume`,
+    {
+      projectAudioControlsLocked,
+      trackVolumes,
+      syncNarrationAudioPreviewVolume: () => { syncCalls += 1; },
+      queueProjectAudioPatch: (patch) => patches.push(patch),
+    },
+  );
+  const group = {
+    id: 'interview-segment-0-1',
+    mediaAssetId: 'same',
+    segmentIndex: 1,
+  };
+
+  setInterviewSegmentVolume(group, 37.4);
+  assert.equal(trackVolumes[group.id], 37);
+  assert.equal(syncCalls, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(patches)), [{ interviewSegmentUpdates: [{
+    mediaAssetId: 'same', segmentIndex: 1, volume: 37,
+  }] }]);
+
+  projectAudioControlsLocked.value = true;
+  setInterviewSegmentVolume(group, 80);
+  assert.equal(trackVolumes[group.id], 37);
+  assert.equal(patches.length, 1);
+});
 
 function workspace({ content = xml, invoke = async () => filledXml, flush = async () => {} } = {}) {
   const state = reactive({ 'test-0-普通': { videos: [{ id: 'normal-video', source: 'normal-source' }], imported: false } });

@@ -50,6 +50,8 @@ function harness(options = {}) {
     },
     cancelFrame: (frame) => cancelled.push(frame),
     now: () => now,
+    maxFallbackAttempts: options.maxFallbackAttempts,
+    getFallbackSource: options.getFallbackSource,
     getVolume: () => volume,
     onTime: (time) => times.push(time),
     onPlayingChange: (value) => playing.push(value),
@@ -136,4 +138,55 @@ test('a media play failure reports the error once and ends playback', async () =
   assert.deepEqual(h.errors, ['失败音频播放失败：blocked']);
   assert.equal(h.player.playing, false);
   assert.deepEqual(h.playing, [true, false]);
+});
+
+test('a missing local clip retries with its BOS online source without reporting an error', async () => {
+  const fallbackCalls = [];
+  const h = harness({
+    mediaOptions: (clip) => clip.source.startsWith('asset://')
+      ? { playError: new Error('local file missing') }
+      : {},
+    getFallbackSource: async (clip, context) => {
+      fallbackCalls.push({ source: clip.source, attempt: context.attempt });
+      return 'https://bos.example.test/interview.mp4?authorization=fresh';
+    },
+  });
+  const result = await h.player.play({
+    clips: [{
+      name: '采访视频',
+      mediaType: 'video',
+      source: 'asset:///missing/DN001.mp4',
+      filepath: '/aicut/template/100/assets/DN001.mp4',
+      startTimeMs: 0,
+      endTimeMs: 1000,
+    }],
+    durationMs: 1000,
+  });
+  assert.equal(result, true);
+  assert.equal(h.media.length, 2);
+  assert.equal(h.media[1].src, 'https://bos.example.test/interview.mp4?authorization=fresh');
+  assert.deepEqual(fallbackCalls, [{ source: 'asset:///missing/DN001.mp4', attempt: 0 }]);
+  assert.deepEqual(h.errors, []);
+  assert.equal(h.player.playing, true);
+});
+
+test('BOS fallback retries are bounded when every source fails', async () => {
+  const attempts = [];
+  const h = harness({
+    maxFallbackAttempts: 2,
+    mediaOptions: () => ({ playError: new Error('unavailable') }),
+    getFallbackSource: async (_clip, { attempt }) => {
+      attempts.push(attempt);
+      return `https://bos.example.test/retry-${attempt}.mp4`;
+    },
+  });
+  const result = await h.player.play({
+    clips: [{ name: '采访视频', source: 'asset:///missing.mp4', startTimeMs: 0, endTimeMs: 1000 }],
+    durationMs: 1000,
+  });
+  assert.equal(result, false);
+  assert.deepEqual(attempts, [0, 1]);
+  assert.equal(h.media.length, 3);
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.player.playing, false);
 });

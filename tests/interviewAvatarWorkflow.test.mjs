@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
 import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
 import {
@@ -92,7 +92,7 @@ function harness({
   } });
   if (remember) store.remember('/project/666', 'interview', 'source-video-task', sourceResult);
   const context = {
-    AbortController, computed,
+    AbortController, computed, reactive, ref,
     activeProjectDir: ref('/project/666'),
     activeBackendProjectId: ref('666'),
     activeTemplateLocalInfo: ref({ xmlContent: initialXml }),
@@ -208,6 +208,10 @@ function harness({
   }
   const bindings = runInNewContext(`
     const interviewAvatarControllers = new Map();
+    const interviewAvatarProcessingIds = reactive(new Set());
+    const specialMediaAssetUploadIds = reactive(new Set());
+    const materialImportRunning = ref(false);
+    const materialProcessingBusy = ${bindingCode('materialProcessingBusy')};
     let interviewMediaWriteQueue = Promise.resolve();
     const DEFAULT_INTERVIEW_AVATAR_STATE = ${bindingCode('DEFAULT_INTERVIEW_AVATAR_STATE')};
     const selectedInterviewAvatarState = ${bindingCode('selectedInterviewAvatarState')};
@@ -215,6 +219,7 @@ function harness({
     ${functionCode('queueInterviewMediaWrite')}
     ${functionCode('handleInterviewModeChange')}
     ({ selectedInterviewAvatarState, interviewAvatarControllers,
+      interviewAvatarProcessingIds, materialProcessingBusy,
       cancelInterviewAvatarProcessing, handleInterviewModeChange });
   `, context);
   return {
@@ -316,6 +321,23 @@ test('the label changes only after POST returns a valid taskId and stays submitt
   assert.equal(ui.state().loading, false);
   assert.equal(ui.state().submitted, true);
   assert.deepEqual(ui.logs, [[completed]]);
+});
+
+test('avatar generation keeps the project preview/export processing gate busy until completion', async () => {
+  const queried = deferred();
+  const completion = deferred();
+  const ui = harness({ status: () => { queried.resolve(); return completion.promise; } });
+
+  assert.equal(ui.materialProcessingBusy.value, false);
+  const task = ui.handleInterviewModeChange('digital-avatar');
+  await queried.promise;
+  assert.equal(ui.interviewAvatarProcessingIds.size, 1);
+  assert.equal(ui.materialProcessingBusy.value, true);
+
+  completion.resolve(completed);
+  await task;
+  assert.equal(ui.interviewAvatarProcessingIds.size, 0);
+  assert.equal(ui.materialProcessingBusy.value, false);
 });
 
 test('processing status queries are sequential and completed media is saved and refreshed exactly once', async () => {

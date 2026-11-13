@@ -115,12 +115,30 @@ export function getInterviewTimelineClips(xmlContent, Parser = globalThis.DOMPar
   children(recording, 'clip').forEach((clip, xmlIndex) => {
     const assetId = String(clip.getAttribute('id') || '').trim();
     if (!assetId || recordingByAssetId.has(assetId)) return;
-    const volume = Number(clip.getAttribute('volumn'));
+    const xmlVolumeText = String(clip.getAttribute('volumn') ?? '').trim();
+    const xmlVolume = xmlVolumeText ? Number(xmlVolumeText) : NaN;
     recordingByAssetId.set(assetId, {
       xmlIndex,
       narration: String(children(clip, 'narration')[0]?.textContent || '').trim(),
       filepath: String(children(clip, 'filepath')[0]?.textContent || '').trim(),
-      volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : 100,
+      volume: Number.isFinite(xmlVolume)
+        ? Math.round(Math.max(0, Math.min(200, xmlVolume)) / 2)
+        : 50,
+    });
+  });
+
+  const videoVolumeByAssetId = new Map();
+  children(children(template, 'clips')[0], 'clip').forEach((clip) => {
+    const xmlVolumeText = String(clip.getAttribute('audio-volume') ?? '').trim();
+    const xmlVolume = xmlVolumeText ? Number(xmlVolumeText) : NaN;
+    const volume = Number.isFinite(xmlVolume)
+      ? Math.round(Math.max(0, Math.min(200, xmlVolume)) / 2)
+      : 50;
+    Array.from(clip.getElementsByTagName('area')).forEach((area) => {
+      const assetId = String(area.getAttribute('asset-id') || '').trim();
+      if (assetId && !videoVolumeByAssetId.has(assetId)) {
+        videoVolumeByAssetId.set(assetId, volume);
+      }
     });
   });
 
@@ -137,18 +155,43 @@ export function getInterviewTimelineClips(xmlContent, Parser = globalThis.DOMPar
         }
       });
 
+    const mediaAssetId = String(asset.getAttribute('id') || '').trim();
     children(asset, 'segments').forEach((segment, segmentIndex) => {
       const offset = Number(segment.getAttribute('offset'));
       if (!Number.isFinite(offset) || offset < 0) return;
-      children(segment, 'subSegments').forEach((subSegment, subSegmentIndex) => {
-        const start = Number(subSegment.getAttribute('start'));
-        const end = Number(subSegment.getAttribute('end'));
-        const voiceType = String(subSegment.getAttribute('voiceOnly') || '').trim().toLowerCase();
-        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
-            !['true', 'false'].includes(voiceType)) return;
+      const parsedSubSegments = children(segment, 'subSegments').map(
+        (subSegment, subSegmentIndex) => {
+          const start = Number(subSegment.getAttribute('start'));
+          const end = Number(subSegment.getAttribute('end'));
+          const voiceType = String(subSegment.getAttribute('voiceOnly') || '').trim().toLowerCase();
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
+              !['true', 'false'].includes(voiceType)) return null;
 
-        const voiceOnly = voiceType === 'true';
-        const assetId = String(subSegment.getAttribute('asset-id') || '').trim();
+          return {
+            subSegmentIndex,
+            start,
+            end,
+            voiceOnly: voiceType === 'true',
+            assetId: String(subSegment.getAttribute('asset-id') || '').trim(),
+          };
+        },
+      ).filter(Boolean);
+      if (!parsedSubSegments.length) return;
+
+      const declaredDuration = Number(segment.getAttribute('duration'));
+      const maximumSubSegmentEnd = Math.max(...parsedSubSegments.map((item) => item.end));
+      const segmentDuration = Number.isFinite(declaredDuration) && declaredDuration > 0
+        ? Math.max(declaredDuration, maximumSubSegmentEnd)
+        : maximumSubSegmentEnd;
+      const prompt = String(segment.getAttribute('prompt') || '').trim();
+      const segmentId = `interview-segment-${assetIndex}-${segmentIndex}`;
+      const firstVolume = parsedSubSegments.map((item) => {
+        if (item.voiceOnly) return recordingByAssetId.get(item.assetId)?.volume;
+        return videoVolumeByAssetId.get(item.assetId);
+      }).find((value) => Number.isFinite(value));
+      const segmentVolume = Number.isFinite(firstVolume) ? firstVolume : 50;
+
+      parsedSubSegments.forEach(({ subSegmentIndex, start, end, voiceOnly, assetId }) => {
         const audio = voiceOnly ? recordingByAssetId.get(assetId) : null;
         // 采访独立音频 asset 也挂在 default-asset 里；没有 recording 片段时直接用它
         const filepath = voiceOnly
@@ -176,11 +219,18 @@ export function getInterviewTimelineClips(xmlContent, Parser = globalThis.DOMPar
           startTimeMs: offset + start,
           endTimeMs: offset + end,
           filepath,
+          mediaAssetId,
+          segmentId,
+          segmentIndex,
+          segmentStartTimeMs: offset,
+          segmentEndTimeMs: offset + segmentDuration,
+          segmentVolume,
+          prompt,
           ...(audio ? { xmlIndex: audio.xmlIndex } : {}),
-          volume: audio?.volume ?? 100,
+          volume: segmentVolume,
           name,
-          selectable: voiceOnly && Boolean(audio),
-          volumeAdjustable: voiceOnly && Boolean(audio),
+          selectable: false,
+          volumeAdjustable: false,
           selectedOptionId: options[0]?.id || '',
           options,
           tone: voiceOnly ? 'source' : 'interview-video',
