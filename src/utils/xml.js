@@ -405,10 +405,21 @@ export function buildXml(model, options = {}) {
           ? 0
           : percent(beauty.lutIntensity, 100) / 100;
       const rotation = n(area.rotate);
+      // offset：从源素材第几毫秒开始取（PR 生成的采访片段靠它表达原片入点）。
+      // hasOffset 用来区分“显式从 0 开始”和“老模板没有入点”，前者不能被自动居中覆盖。
+      const areaOffset = Math.max(0, Math.round(n(area.offset)));
+      const hasAreaOffset = area.hasOffset === true || areaOffset > 0;
+      // sourceDuration：真正从源素材读取的时长；缺省与片段时长一致。
+      const areaSourceDurationRaw = Math.round(n(area.sourceDuration, 0));
+      const clipDurationMs = Math.max(1, Math.round(n(clip.duration, 1)));
+      const areaSourceDuration = Math.max(
+        1,
+        areaSourceDurationRaw > 0 ? areaSourceDurationRaw : clipDurationMs,
+      );
       lines.push(
-        `                <area id="${attr(area.id)}" asset-id="${attr(area.assetId)}" index="${attr(Math.max(0, Math.round(n(area.index, 1))))}" opacity="${attr(opacity(area.opacity))}">`,
+        `                <area id="${attr(area.id)}" asset-id="${attr(area.assetId)}" index="${attr(Math.max(0, Math.round(n(area.index, 1))))}" opacity="${attr(opacity(area.opacity))}"${hasAreaOffset ? ` offset="${attr(areaOffset)}"` : ''}>`,
         '                    <source>',
-        `                        <duration>${n(clip.duration)}</duration>`,
+        `                        <duration>${areaSourceDuration}</duration>`,
         '                    </source>',
         '                    <transform>',
         `                        <mirror>${text(area.mirror)}</mirror>`,
@@ -715,6 +726,10 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
             : legacyY,
           width: usePropertyGeometry ? propertyWidth : legacyWidth,
           height: usePropertyGeometry ? propertyHeight : legacyHeight,
+          // 源素材入点（毫秒）。老模板没有该属性时保持 0。
+          offset: Math.max(0, Math.round(n(areaNode.getAttribute('offset')))),
+          // 是否显式写了 offset（包括 offset="0"），用于区分"从 0 开始"和"没有入点"。
+          hasOffset: areaNode.hasAttribute('offset'),
         };
       },
     );

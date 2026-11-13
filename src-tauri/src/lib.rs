@@ -2905,6 +2905,9 @@ struct TemplateMediaAsset {
 struct TemplateClipArea {
     id: String,
     asset_id: String,
+    // 源素材入点（毫秒），PR 生成的采访片段用它表达"原片的第几秒"。
+    // 老模板没有 offset 属性时为 0，行为与之前一致。
+    offset_ms: u64,
     property_inner: Option<String>,
 }
 
@@ -5389,6 +5392,10 @@ fn parse_template_clips(xml_content: &str) -> Vec<TemplateClips> {
                             Some(TemplateClipArea {
                                 id: xml_attribute_value(&area_tag, "id")?,
                                 asset_id: xml_attribute_value(&area_tag, "asset-id")?,
+                                // 只接受非负整数毫秒；非法值按 0 处理，保持老模板行为。
+                                offset_ms: xml_attribute_value(&area_tag, "offset")
+                                    .and_then(|value| value.trim().parse::<u64>().ok())
+                                    .unwrap_or(0),
                                 property_inner: find_xml_element_blocks(&area_inner, "property")
                                     .into_iter()
                                     .next()
@@ -5621,9 +5628,10 @@ fn generate_project_file_xml(
                 if let Some(property_inner) = &area.property_inner {
                     let property_inner = reset_project_transform_property_values(property_inner);
                     output.push_str(&format!(
-                        "                <area id=\"{}\" asset-id=\"{}\" offset=\"0\">\n",
+                        "                <area id=\"{}\" asset-id=\"{}\" offset=\"{}\">\n",
                         escape_xml_attribute(&area.id),
-                        escape_xml_attribute(&area.asset_id)
+                        escape_xml_attribute(&area.asset_id),
+                        area.offset_ms
                     ));
                     output.push_str("                    <property>\n");
                     for property_line in property_inner.lines() {
@@ -5639,9 +5647,10 @@ fn generate_project_file_xml(
                     output.push_str("                </area>\n");
                 } else {
                     output.push_str(&format!(
-                        "                <area id=\"{}\" asset-id=\"{}\" offset=\"0\" />\n",
+                        "                <area id=\"{}\" asset-id=\"{}\" offset=\"{}\" />\n",
                         escape_xml_attribute(&area.id),
-                        escape_xml_attribute(&area.asset_id)
+                        escape_xml_attribute(&area.asset_id),
+                        area.offset_ms
                     ));
                 }
             }
@@ -10924,6 +10933,33 @@ mod tests {
             "<area id=\"e7r0t3y6u1i4o7p9a2s5d\" asset-id=\"i3o6p9a2s5d8f1g4j7q0w\" offset=\"0\" />"
         ));
         assert!(!project_xml.contains("<source>"));
+    }
+
+    #[test]
+    fn copies_template_area_offset_into_project_file() {
+        let template_xml = r##"<xmeml version="5">
+    <template id="tpl-offset" name="Offset" version="1.0" timeunit="millisecond">
+        <media-asset id="group-a">
+            <default-asset>
+                <asset id="asset-a" filepath="template/assets/source.mp4" />
+            </default-asset>
+        </media-asset>
+        <clips id="clips-a" target-track="clips">
+            <clip id="clip-a" name="#SEG_VIDEO_O1_S1">
+                <starttime>45000</starttime>
+                <duration>15000</duration>
+                <area id="area-a" asset-id="asset-a" offset="555000">
+                    <source><duration>15000</duration></source>
+                </area>
+            </clip>
+        </clips>
+    </template>
+</xmeml>"##;
+
+        let project_xml =
+            generate_project_file_xml(template_xml, "project-a", 1000).expect("project xml");
+        assert!(project_xml
+            .contains("<area id=\"area-a\" asset-id=\"asset-a\" offset=\"555000\" />"));
     }
 
     #[test]

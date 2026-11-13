@@ -416,6 +416,31 @@ const displayedTransitionEffects = computed(() => {
   ];
 });
 
+// 采访分组的素材（special media-asset）：不进入普通素材选择器，但 clip 的 area
+// 会引用它们（采访视频），需要参与"素材是否已删除"校验和缩略图展示。
+const SPECIAL_VIDEO_EXTENSION_PATTERN =
+  /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i;
+
+function isVideoAssetEntry(asset) {
+  return SPECIAL_VIDEO_EXTENSION_PATTERN.test(
+    String(asset?.filepath || '').split('?')[0],
+  );
+}
+
+const specialVideoAssets = computed(() =>
+  model.mediaGroups
+    .filter((group) => group.special)
+    .flatMap((group) =>
+      group.assets
+        .filter((asset) => isVideoAssetEntry(asset))
+        .map((asset) => ({
+          ...asset,
+          groupId: group.id,
+          groupName: group.name,
+        })),
+    ),
+);
+
 const allAssets = computed(() =>
   model.mediaGroups
     .filter((group) => !group.special)
@@ -431,7 +456,13 @@ const allVideoAssets = computed(() =>
   allAssets.value.filter((asset) => asset.mediaType !== 'audio'),
 );
 const videoAssetById = computed(
-  () => new Map(allVideoAssets.value.map((asset) => [asset.id, asset])),
+  () =>
+    new Map(
+      [...allVideoAssets.value, ...specialVideoAssets.value].map((asset) => [
+        asset.id,
+        asset,
+      ]),
+    ),
 );
 const areaAssetGroupTabs = computed(() => [
   {
@@ -489,7 +520,9 @@ function visibleAssetsForGroup(group) {
 
 const configuredAssetCount = computed(() => allAssets.value.length);
 const invalidAreaCount = computed(() => {
-  const ids = new Set(allAssets.value.map((asset) => asset.id));
+  const ids = new Set(
+    [...allAssets.value, ...specialVideoAssets.value].map((asset) => asset.id),
+  );
   return model.clips.reduce(
     (total, clip) =>
       total +
@@ -3053,8 +3086,12 @@ function validateModel({ forPreview = false } = {}) {
   if (!forPreview && !model.tracks.fixedMaterial)
     return '请先上传必需的固定素材视频。';
 
-  const assetIds = new Set(allAssets.value.map((asset) => asset.id));
-  const assetById = new Map(allAssets.value.map((asset) => [asset.id, asset]));
+  const areaAssetEntries = [
+    ...allAssets.value,
+    ...specialVideoAssets.value,
+  ];
+  const assetIds = new Set(areaAssetEntries.map((asset) => asset.id));
+  const assetById = new Map(areaAssetEntries.map((asset) => [asset.id, asset]));
   if (forPreview) {
     const requiredTracks = [
       ['background', '背景底层'],
@@ -3592,7 +3629,8 @@ function applyTemplateForEditing(
         payload.projectRoot,
         asset.filepath,
       );
-      if (asset.sourcePath && asset.mediaType !== 'audio' && !group.special) {
+      // 采访分组的视频素材也要生成缩略图（wav 等音频文件跳过）。
+      if (asset.sourcePath && isVideoAssetEntry(asset)) {
         asset.thumbnailStatus = 'loading';
       }
     });
@@ -3617,10 +3655,9 @@ function applyTemplateForEditing(
   if (templateId) activeLocalTemplateKey.value = String(templateId);
   Object.assign(selectedFilePaths, resolvedSelections);
   const videoAssets = model.mediaGroups
-    .filter((group) => !group.special)
     .flatMap((group) =>
       group.assets.filter(
-        (asset) => asset.sourcePath && asset.mediaType !== 'audio',
+        (asset) => asset.sourcePath && isVideoAssetEntry(asset),
       ),
     );
   videoAssets.forEach(enqueueThumbnail);
