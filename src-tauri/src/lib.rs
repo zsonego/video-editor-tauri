@@ -268,6 +268,7 @@ unsafe extern "C" {
 static DOWNLOAD_CANCEL_FLAGS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
 static ASSET_THUMBNAIL_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CUSTOM_STORAGE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static INTERVIEW_TRANSCODE_CACHE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 const TEMPLATE_DOWNLOAD_EVENT_NAME: &str = "template-download-progress";
 #[cfg(target_os = "windows")]
@@ -2297,6 +2298,7 @@ struct CustomStorageDirs {
     project: PathBuf,
     preview: PathBuf,
     pr_temp: PathBuf,
+    upload_tmp: PathBuf,
 }
 
 fn migrate_directory_contents(source: &Path, destination: &Path) -> Result<(), String> {
@@ -2334,6 +2336,7 @@ fn ensure_custom_storage_dirs_at(aicut_root: &Path) -> Result<CustomStorageDirs,
     let project_dir = custom_root.join("project");
     let preview_dir = custom_root.join("preview");
     let pr_temp_dir = custom_root.join("prTemp");
+    let upload_tmp_dir = custom_root.join("uploadTmp");
     fs::create_dir_all(&project_dir).map_err(|error| error.to_string())?;
 
     migrate_directory_contents(&custom_root.join("temp"), &pr_temp_dir)?;
@@ -2342,6 +2345,7 @@ fn ensure_custom_storage_dirs_at(aicut_root: &Path) -> Result<CustomStorageDirs,
     let legacy_preview_dir = aicut_root.join("preview").join("template-factory");
     migrate_directory_contents(&legacy_preview_dir, &preview_dir)?;
     fs::create_dir_all(&preview_dir).map_err(|error| error.to_string())?;
+    fs::create_dir_all(&upload_tmp_dir).map_err(|error| error.to_string())?;
 
     for entry in fs::read_dir(&custom_root).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
@@ -2355,7 +2359,7 @@ fn ensure_custom_storage_dirs_at(aicut_root: &Path) -> Result<CustomStorageDirs,
         let directory_name = entry.file_name().to_string_lossy().to_string();
         if matches!(
             directory_name.to_ascii_lowercase().as_str(),
-            "project" | "preview" | "prtemp" | "temp"
+            "project" | "preview" | "prtemp" | "temp" | "uploadtmp"
         ) {
             continue;
         }
@@ -2379,6 +2383,7 @@ fn ensure_custom_storage_dirs_at(aicut_root: &Path) -> Result<CustomStorageDirs,
         project: project_dir,
         preview: preview_dir,
         pr_temp: pr_temp_dir,
+        upload_tmp: upload_tmp_dir,
     })
 }
 
@@ -2389,6 +2394,23 @@ fn ensure_custom_storage_dirs() -> Result<CustomStorageDirs, String> {
         .map_err(|_| "模板工厂存储目录锁定失败".to_string())?;
     let aicut_root = aicut_root_dir()?;
     ensure_custom_storage_dirs_at(&aicut_root)
+}
+
+fn reset_interview_upload_tmp_dir(upload_tmp: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(upload_tmp) {
+        Ok(metadata) if metadata.file_type().is_symlink() || metadata.is_file() => {
+            fs::remove_file(upload_tmp)
+                .map_err(|error| format!("清理采访视频上传缓存失败：{error}"))?;
+        }
+        Ok(metadata) if metadata.is_dir() => {
+            fs::remove_dir_all(upload_tmp)
+                .map_err(|error| format!("清理采访视频上传缓存失败：{error}"))?;
+        }
+        Ok(_) => return Err("采访视频上传缓存路径类型无效".to_string()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("读取采访视频上传缓存失败：{error}")),
+    }
+    fs::create_dir_all(upload_tmp).map_err(|error| format!("创建采访视频上传缓存失败：{error}"))
 }
 
 fn ensure_aicut_dirs() -> Result<(PathBuf, PathBuf), String> {
@@ -2487,6 +2509,133 @@ fn ensure_aicut_output_dir() -> Result<PathBuf, String> {
 }
 
 const INTERVIEW_TRANSCODE_BIT_RATE: u64 = 8_000_000;
+const INTERVIEW_TRANSCODE_CACHE_SCHEMA_VERSION: u32 = 1;
+const INTERVIEW_TRANSCODE_CACHE_FILE: &str = "transcode-cache.json";
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InterviewTranscodeCache {
+    schema_version: u32,
+    entries: HashMap<String, InterviewTranscodeCacheEntry>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InterviewTranscodeCacheEntry {
+    source_sha256: String,
+    transcoded_sha256: String,
+    file_name: String,
+    width: u32,
+    height: u32,
+    bit_rate: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InterviewTranscodeResult {
+    file_path: String,
+    file_sha256: String,
+    source_file_sha256: String,
+    cache_hit: bool,
+}
+
+impl InterviewTranscodeCache {
+    fn empty() -> Self {
+        Self {
+            schema_version: INTERVIEW_TRANSCODE_CACHE_SCHEMA_VERSION,
+            entries: HashMap::new(),
+        }
+    }
+}
+
+fn interview_transcode_cache_key(source_sha256: &str, width: u32, height: u32) -> String {
+    format!("{source_sha256}|{width}x{height}|{INTERVIEW_TRANSCODE_BIT_RATE}")
+}
+
+fn read_interview_transcode_cache(upload_tmp: &Path) -> InterviewTranscodeCache {
+    let path = upload_tmp.join(INTERVIEW_TRANSCODE_CACHE_FILE);
+    let cache = fs::read(path)
+        .ok()
+        .and_then(|content| serde_json::from_slice::<InterviewTranscodeCache>(&content).ok());
+    match cache {
+        Some(cache) if cache.schema_version == INTERVIEW_TRANSCODE_CACHE_SCHEMA_VERSION => cache,
+        _ => InterviewTranscodeCache::empty(),
+    }
+}
+
+fn write_interview_transcode_cache(
+    upload_tmp: &Path,
+    cache: &InterviewTranscodeCache,
+) -> Result<(), String> {
+    let path = upload_tmp.join(INTERVIEW_TRANSCODE_CACHE_FILE);
+    let temporary_path = upload_tmp.join(format!("{INTERVIEW_TRANSCODE_CACHE_FILE}.tmp"));
+    let content = serde_json::to_vec_pretty(cache)
+        .map_err(|error| format!("采访视频转码缓存序列化失败：{error}"))?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&temporary_path)
+        .map_err(|error| format!("创建采访视频转码缓存失败：{error}"))?;
+    file.write_all(&content)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("写入采访视频转码缓存失败：{error}"))?;
+    remove_file_if_exists(&path).map_err(|error| format!("替换采访视频转码缓存失败：{error}"))?;
+    fs::rename(&temporary_path, &path).map_err(|error| format!("保存采访视频转码缓存失败：{error}"))
+}
+
+fn sha256_file(path: &Path, label: &str) -> Result<String, String> {
+    let mut file = fs::File::open(path).map_err(|error| format!("读取{label}失败：{error}"))?;
+    sha256_hex(&mut file).map_err(|error| format!("计算{label} SHA-256 失败：{error}"))
+}
+
+fn cached_interview_transcode_path(upload_tmp: &Path, file_name: &str) -> Option<PathBuf> {
+    let relative = Path::new(file_name);
+    if relative.file_name() != Some(relative.as_os_str())
+        || !relative
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+    {
+        return None;
+    }
+    let requested = upload_tmp.join(relative);
+    let metadata = fs::symlink_metadata(&requested).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() == 0 {
+        return None;
+    }
+    let root = fs::canonicalize(upload_tmp).ok()?;
+    let path = fs::canonicalize(requested).ok()?;
+    (path.parent() == Some(root.as_path())).then_some(path)
+}
+
+fn verified_interview_transcode_cache_hit(
+    upload_tmp: &Path,
+    cache: &mut InterviewTranscodeCache,
+    key: &str,
+    source_sha256: &str,
+    width: u32,
+    height: u32,
+) -> Option<(PathBuf, String)> {
+    let entry = cache.entries.get(key)?.clone();
+    let valid_metadata = entry.source_sha256 == source_sha256
+        && entry.width == width
+        && entry.height == height
+        && entry.bit_rate == INTERVIEW_TRANSCODE_BIT_RATE;
+    let path = valid_metadata
+        .then(|| cached_interview_transcode_path(upload_tmp, &entry.file_name))
+        .flatten();
+    if let Some(path) = path {
+        if let Ok(actual_sha256) = sha256_file(&path, "采访视频转码缓存文件") {
+            if actual_sha256 == entry.transcoded_sha256 {
+                return Some((path, actual_sha256));
+            }
+        }
+        let _ = fs::remove_file(path);
+    }
+    cache.entries.remove(key);
+    None
+}
 
 fn interview_transcode_params(width: u32, height: u32) -> Result<String, String> {
     if !matches!((width, height), (1920, 1080) | (1080, 1920)) {
@@ -7651,13 +7800,45 @@ async fn transcode_special_interview_video(
     input_path: String,
     width: u32,
     height: u32,
-) -> Result<String, String> {
+) -> Result<InterviewTranscodeResult, String> {
     let composer = composer.inner().clone();
     let json_params = interview_transcode_params(width, height)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let _cache_guard = INTERVIEW_TRANSCODE_CACHE_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .map_err(|_| "采访视频转码缓存锁定失败".to_string())?;
         let input_path = bos_upload_mp4_path(&input_path)?;
-        let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
-            .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
+        let source_sha256 = sha256_file(&input_path, "采访原视频")?;
+        let output_dir = fs::canonicalize(ensure_custom_storage_dirs()?.upload_tmp)
+            .map_err(|error| format!("读取采访视频上传缓存目录失败：{error}"))?;
+        let cache_key = interview_transcode_cache_key(&source_sha256, width, height);
+        let mut cache = read_interview_transcode_cache(&output_dir);
+        let had_cached_entry = cache.entries.contains_key(&cache_key);
+        if let Some((path, file_sha256)) = verified_interview_transcode_cache_hit(
+            &output_dir,
+            &mut cache,
+            &cache_key,
+            &source_sha256,
+            width,
+            height,
+        ) {
+            app_log_info(format!(
+                "[composer] interview transcode cache hit source_sha256={} output={}",
+                source_sha256,
+                path.display()
+            ));
+            return Ok(InterviewTranscodeResult {
+                file_path: path.to_string_lossy().to_string(),
+                file_sha256,
+                source_file_sha256: source_sha256,
+                cache_hit: true,
+            });
+        }
+        if had_cached_entry {
+            write_interview_transcode_cache(&output_dir, &cache)?;
+        }
+
         let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| format!("生成采访视频转码时间戳失败：{error}"))?
@@ -7687,7 +7868,43 @@ async fn transcode_special_interview_video(
             });
 
         match result {
-            Ok(path) => Ok(path.to_string_lossy().to_string()),
+            Ok(path) => {
+                let file_sha256 = match sha256_file(&path, "采访视频转码文件") {
+                    Ok(hash) => hash,
+                    Err(error) => {
+                        let _ = fs::remove_file(&path);
+                        return Err(error);
+                    }
+                };
+                let file_name = match path.file_name().and_then(|value| value.to_str()) {
+                    Some(file_name) => file_name.to_string(),
+                    None => {
+                        let _ = fs::remove_file(&path);
+                        return Err("采访视频转码文件名无效".to_string());
+                    }
+                };
+                cache.entries.insert(
+                    cache_key,
+                    InterviewTranscodeCacheEntry {
+                        source_sha256: source_sha256.clone(),
+                        transcoded_sha256: file_sha256.clone(),
+                        file_name,
+                        width,
+                        height,
+                        bit_rate: INTERVIEW_TRANSCODE_BIT_RATE,
+                    },
+                );
+                if let Err(error) = write_interview_transcode_cache(&output_dir, &cache) {
+                    let _ = fs::remove_file(&path);
+                    return Err(error);
+                }
+                Ok(InterviewTranscodeResult {
+                    file_path: path.to_string_lossy().to_string(),
+                    file_sha256,
+                    source_file_sha256: source_sha256,
+                    cache_hit: false,
+                })
+            }
             Err(error) => {
                 if output_path.exists() {
                     if let Err(cleanup_error) = fs::remove_file(&output_path) {
@@ -7700,34 +7917,6 @@ async fn transcode_special_interview_video(
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-fn delete_special_interview_transcode_video(file_path: String) -> Result<(), String> {
-    let requested_path = PathBuf::from(file_path.trim());
-    if requested_path.as_os_str().is_empty() {
-        return Ok(());
-    }
-    let metadata = match fs::symlink_metadata(&requested_path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(format!("读取采访视频转码文件失败：{error}")),
-    };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("采访视频转码清理目标无效".to_string());
-    }
-    let output_dir = fs::canonicalize(ensure_aicut_output_dir()?)
-        .map_err(|error| format!("读取采访视频转码目录失败：{error}"))?;
-    let path = fs::canonicalize(&requested_path)
-        .map_err(|error| format!("读取采访视频转码文件失败：{error}"))?;
-    let is_mp4 = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"));
-    if path.parent() != Some(output_dir.as_path()) || !is_mp4 {
-        return Err("只能清理 aicut/output 目录下的采访转码 MP4 文件".to_string());
-    }
-    fs::remove_file(path).map_err(|error| format!("清理采访视频转码文件失败：{error}"))
 }
 
 #[tauri::command]
@@ -10404,6 +10593,13 @@ pub fn run() {
             }
             app_log_info("[app] setup start");
             if let Ok(storage) = ensure_custom_storage_dirs() {
+                match reset_interview_upload_tmp_dir(&storage.upload_tmp) {
+                    Ok(()) => app_log_info("[app] cleared interview upload cache directory"),
+                    Err(error) => app_log_info(format!(
+                        "[app] skipped interview upload cache cleanup ({}): {error}",
+                        storage.upload_tmp.display()
+                    )),
+                }
                 // PR exports are staging data. Anything left from a previous
                 // session is stale and its open handles are gone after restart.
                 if storage.pr_temp.exists() {
@@ -10479,7 +10675,6 @@ pub fn run() {
             download_template_asset,
             ensure_default_output_dir,
             transcode_special_interview_video,
-            delete_special_interview_transcode_video,
             download_help_guide,
             create_project_workspace,
             clone_project_workspace,
@@ -11138,6 +11333,97 @@ mod tests {
             r#"{"width":1080,"height":1920,"bit_rate":8000000}"#
         );
         assert!(interview_transcode_params(1280, 720).is_err());
+    }
+
+    #[test]
+    fn verifies_interview_transcode_cache_hashes_and_separates_orientations() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let upload_tmp = std::env::temp_dir().join(format!(
+            "aicut-interview-transcode-cache-test-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&upload_tmp).expect("create uploadTmp");
+        let source_path = upload_tmp.join("source.mp4");
+        let output_path = upload_tmp.join("source_converted.mp4");
+        fs::write(&source_path, b"original video").expect("write source");
+        fs::write(&output_path, b"converted video").expect("write converted video");
+        let source_sha256 = sha256_file(&source_path, "test source").unwrap();
+        let transcoded_sha256 = sha256_file(&output_path, "test output").unwrap();
+        let landscape_key = interview_transcode_cache_key(&source_sha256, 1920, 1080);
+        let portrait_key = interview_transcode_cache_key(&source_sha256, 1080, 1920);
+        assert_ne!(landscape_key, portrait_key);
+
+        let mut cache = InterviewTranscodeCache::empty();
+        cache.entries.insert(
+            landscape_key.clone(),
+            InterviewTranscodeCacheEntry {
+                source_sha256: source_sha256.clone(),
+                transcoded_sha256: transcoded_sha256.clone(),
+                file_name: "source_converted.mp4".to_string(),
+                width: 1920,
+                height: 1080,
+                bit_rate: INTERVIEW_TRANSCODE_BIT_RATE,
+            },
+        );
+        write_interview_transcode_cache(&upload_tmp, &cache).expect("write cache");
+        let manifest = fs::read_to_string(upload_tmp.join(INTERVIEW_TRANSCODE_CACHE_FILE))
+            .expect("read cache manifest");
+        assert!(manifest.contains(&source_sha256));
+        assert!(manifest.contains(&transcoded_sha256));
+        assert!(manifest.contains("source_converted.mp4"));
+
+        let mut loaded = read_interview_transcode_cache(&upload_tmp);
+        let (cached_path, cached_sha256) = verified_interview_transcode_cache_hit(
+            &upload_tmp,
+            &mut loaded,
+            &landscape_key,
+            &source_sha256,
+            1920,
+            1080,
+        )
+        .expect("valid cache hit");
+        assert_eq!(cached_path, fs::canonicalize(&output_path).unwrap());
+        assert_eq!(cached_sha256, transcoded_sha256);
+
+        fs::write(&output_path, b"tampered video").expect("tamper converted video");
+        let mut loaded = read_interview_transcode_cache(&upload_tmp);
+        assert!(verified_interview_transcode_cache_hit(
+            &upload_tmp,
+            &mut loaded,
+            &landscape_key,
+            &source_sha256,
+            1920,
+            1080,
+        )
+        .is_none());
+        assert!(!loaded.entries.contains_key(&landscape_key));
+        assert!(!output_path.exists());
+        fs::remove_dir_all(upload_tmp).expect("remove test uploadTmp");
+    }
+
+    #[test]
+    fn clears_interview_upload_tmp_on_startup_without_following_links() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let upload_tmp = std::env::temp_dir().join(format!(
+            "aicut-interview-upload-reset-test-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(upload_tmp.join("nested")).expect("create upload cache");
+        fs::write(upload_tmp.join("cached.mp4"), b"video").expect("write cached video");
+        fs::write(upload_tmp.join("transcode-cache.json"), b"{}").expect("write cache json");
+        fs::write(upload_tmp.join("nested/stale.tmp"), b"stale").expect("write stale file");
+
+        reset_interview_upload_tmp_dir(&upload_tmp).expect("reset uploadTmp");
+
+        assert!(upload_tmp.is_dir());
+        assert_eq!(fs::read_dir(&upload_tmp).unwrap().count(), 0);
+        fs::remove_dir_all(upload_tmp).expect("remove test uploadTmp");
     }
 
     #[test]
@@ -11813,6 +12099,7 @@ mod tests {
         assert_eq!(dirs.project, test_root.join("custom").join("project"));
         assert_eq!(dirs.preview, test_root.join("custom").join("preview"));
         assert_eq!(dirs.pr_temp, test_root.join("custom").join("prTemp"));
+        assert_eq!(dirs.upload_tmp, test_root.join("custom").join("uploadTmp"));
         assert!(dirs
             .project
             .join("template-123")
@@ -11820,6 +12107,7 @@ mod tests {
             .is_file());
         assert!(dirs.pr_temp.join("top.mov").is_file());
         assert!(dirs.preview.join("template-preview.mp4").is_file());
+        assert!(dirs.upload_tmp.is_dir());
         assert!(!legacy_template_dir.exists());
         assert!(!legacy_pr_temp_dir.exists());
         assert!(!legacy_preview_dir.exists());
