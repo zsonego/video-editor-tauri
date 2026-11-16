@@ -26,14 +26,15 @@ test('parses resolution labels, dict codes and comma-separated decimal Mbps valu
   assert.equal(parsed.defaultBitrate.bps, 5_000_000);
 });
 
-test('requires a successful response containing the 1080P and 5Mbps defaults', () => {
+test('uses the middle 1080P bitrate from the response and falls back to 1080P/8Mbps', () => {
   assert.equal(DEFAULT_VIDEO_EXPORT_OPTION.resolution, '1920*1080');
-  assert.equal(DEFAULT_VIDEO_EXPORT_OPTION.bitrates[0].bps, 5_000_000);
+  assert.equal(DEFAULT_VIDEO_EXPORT_OPTION.bitrates[0].bps, 8_000_000);
   assert.throws(() => parseVideoExportDictionary({ code: 1, msg: 'failed' }), /failed/);
   assert.throws(() => parseVideoExportDictionary({ code: 0, data: [] }), /1080P/);
-  assert.throws(() => parseVideoExportDictionary({ code: 0, data: [{
+  const parsed = parseVideoExportDictionary({ code: 0, data: [{
     dictCode: 1, dictSort: 1, dictLabel: '1080P', dictValue: '8,2.5', status: '0',
-  }] }), /5Mbps/);
+  }] });
+  assert.equal(parsed.defaultBitrate.bps, 2_500_000);
 });
 
 test('orients the selected export resolution to match portrait templates', () => {

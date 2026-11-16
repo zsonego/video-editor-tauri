@@ -8241,8 +8241,8 @@ async function loadExportVideoOptions() {
     exportVideoOptionsDisabled.value = false;
     exportVideoOptionsError.value = '';
   } catch (error) {
-    console.warn('[export] video options unavailable, using 1080P/5Mbps:', error);
-    useDefaultExportVideoOptions('参数接口加载失败，已使用默认的 1080P / 5Mbps');
+    console.warn('[export] video options unavailable, using 1080P/8Mbps:', error);
+    useDefaultExportVideoOptions('参数接口加载失败，已使用默认的 1080P / 8Mbps');
   } finally {
     exportVideoOptionsLoading.value = false;
   }

@@ -9,7 +9,7 @@ export const DEFAULT_VIDEO_EXPORT_OPTION = Object.freeze({
   label: '1080P',
   resolution: '1920*1080',
   bitrates: Object.freeze([
-    Object.freeze({ key: '5000000', label: '5Mbps', mbps: 5, bps: 5_000_000 }),
+    Object.freeze({ key: '8000000', label: '8Mbps', mbps: 8, bps: 8_000_000 }),
   ]),
 });
 
@@ -79,9 +79,11 @@ export function parseVideoExportDictionary(response) {
     });
 
   const defaultResolution = options.find((option) => option.label === '1080P');
-  const defaultBitrate = defaultResolution?.bitrates.find((option) => option.bps === 5_000_000);
-  if (!defaultResolution || !defaultBitrate) {
-    throw new Error('视频参数接口缺少默认的 1080P 或 5Mbps 配置');
+  if (!defaultResolution) {
+    throw new Error('视频参数接口缺少默认的 1080P 配置');
   }
+  const defaultBitrate = defaultResolution.bitrates[
+    Math.floor(defaultResolution.bitrates.length / 2)
+  ];
   return { options, defaultResolution, defaultBitrate };
 }
