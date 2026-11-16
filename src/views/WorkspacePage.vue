@@ -1620,6 +1620,9 @@ const selectedVideoGeneratePath = computed(() =>
 const selectedVideoIsInterview = computed(() =>
   Boolean(findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview),
 );
+const selectedVideoIsSpecialSegment = computed(() =>
+  Boolean(String(findTemplateVideoByKey(selectedVideoKey.value)?.segmentKey || '').trim()),
+);
 const selectedInterviewAvatarState = computed(() => {
   if (!selectedVideoIsInterview.value) return DEFAULT_INTERVIEW_AVATAR_STATE;
   try {
@@ -2022,6 +2025,17 @@ async function getBosTemplateDownloadUrls(templateId, templateBucket) {
 function isBosPresignedUrlExpiredError(error) {
   const message = error?.message || String(error || '');
   return /BOS download failed \(HTTP (401|403)\)/i.test(message);
+}
+
+function isTransientTemplateAssetDownloadError(error) {
+  const message = error?.message || String(error || '');
+  if (!message || /canceled|取消/i.test(message)) return false;
+  return (
+    isBosPresignedUrlExpiredError(error) ||
+    /BOS (network request|connection) failed|BOS request timed out|BOS download incomplete|error (sending|decoding) response|connection (closed|reset|aborted)|timed out|incomplete|下载中断|下载不完整|网络/i.test(
+      message,
+    )
+  );
 }
 
 async function prepareTemplateAssetsWithBosUrls({
@@ -3176,6 +3190,10 @@ function hasDefaultTemplateVideos() {
 }
 
 function getVideoRequiredDurationSeconds(video) {
+  const segmentDuration = Number(video?.segmentDurationSeconds);
+  if (Number.isFinite(segmentDuration) && segmentDuration > 0) {
+    return segmentDuration;
+  }
   const templateDuration = findTemplateAreaDurationSeconds(video?.assetId);
 
   return Number.isFinite(templateDuration) && templateDuration > 0
@@ -3804,13 +3822,29 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
         ? `${templateBucket}/${templateId}/${fileName}`
         : '';
     const generatedInterview = !isTemplatePlaceholderVideoPath(filepath);
-    const durationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
+    const source = isHttpUrl || exists ? resolveTemplateVideoSource(filepath) : '';
+    // 卡片上显示的是片段时长（15.2s），但时间线必须按**原片总时长**来算，
+    // 否则入点（例如 44.92s）会被 clamp 成 0，采访片段就只能从 0 秒播放。
+    const clipDurationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
+    const metadata = source
+      ? await getVideoMetadata(source)
+      : { durationSeconds: 0, duration: '--' };
+    // 在线素材（assets-online）此时拿不到真实时长，metadata 为 0；
+    // 若直接用片段时长，入点会被 clamp 成 0。这里至少保证时间线覆盖到
+    // 入点 + 片段时长，等视频真正加载后再按真实时长使用。
+    const templateOffsetSeconds = getTemplateExplicitOffsetSeconds(asset.id);
+    const fallbackDurationSeconds =
+      templateOffsetSeconds !== null && clipDurationSeconds > 0
+        ? Math.ceil(templateOffsetSeconds + clipDurationSeconds + 1)
+        : clipDurationSeconds;
     return {
       id: `interview-${asset.id}`,
       name: `采访视频 ${index + 1}`,
-      duration: durationSeconds > 0 ? formatTimelineTick(durationSeconds) : '--',
-      durationSeconds,
-      source: isHttpUrl || exists ? resolveTemplateVideoSource(filepath) : '',
+      duration: clipDurationSeconds > 0
+        ? formatTimelineTick(clipDurationSeconds)
+        : metadata.duration,
+      durationSeconds: metadata.durationSeconds || fallbackDurationSeconds,
+      source,
       localPath: isHttpUrl || !exists ? '' : resolveTemplateAssetPath(filepath),
       assetId: asset.id || '',
       generatedInterview,
@@ -3867,6 +3901,10 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
   };
 }
 
+// 采访素材直接引用原片后，扩展名不再只有 mp4/mov；这里只排除已知音频格式。
+const VIDEO_SOURCE_EXTENSION_PATTERN =
+  /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i;
+
 async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) {
   const segments = importSegments.value;
   const projectDir = activeProjectDir.value;
@@ -3877,7 +3915,9 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
       ? (segment.defaultAssets || []).filter((asset) => {
           const filepath = String(asset.filepath || '').trim();
           if (!filepath) return false;
-          return /\.(mp4|mov|m4v|avi)$/i.test(filepath.split('?')[0]);
+          // 采访片段现在直接引用 PR 的原始素材文件，扩展名可能是 mxf/mts 等，
+          // 不再只认 mp4/mov；音频文件（wav 等）仍不参与视频映射。
+          return VIDEO_SOURCE_EXTENSION_PATTERN.test(filepath.split('?')[0]);
         })
       : [];
     // 采访分组按 <segments> 数量取代表视频：多个片段可能共用同一个视频文件，
@@ -3908,6 +3948,8 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
         const segmentInfo = specialSegments[index] || null;
         video.segmentKey = segmentInfo?.key || '';
         video.prompt = segmentInfo?.prompt || '';
+        video.segmentDurationSeconds =
+          (Number(segmentInfo?.duration) || 0) / 1000;
       }
       videos.push(video);
     }
@@ -4342,6 +4384,8 @@ function collectProjectMaterialPreprocessItems() {
   const itemsByAssetId = new Map();
 
   for (const segment of importSegments.value) {
+    // 采访片段是 special 素材，不在 clips/area 中，不能走普通素材的预处理。
+    if (segment.special) continue;
     const slotCount = Math.max(
       Number(segment.count) || 0,
       segment.videos?.length || 0,
@@ -5499,10 +5543,13 @@ function selectVideoForTimeline(video, styleName = '') {
       0,
       (timeline.totalDuration - timeline.selectedDuration) / 2,
     );
+    const persistedOffset = getPersistedAssetOffsetSeconds(videoInfo.assetId);
     timeline.startTime = clampTimelineStart(
-      Number.isFinite(cachedState?.startTime)
-        ? cachedState.startTime
-        : defaultStartTime,
+      resolvePreviewStartSeconds(
+        videoInfo.assetId,
+        cachedState?.startTime,
+        persistedOffset !== null ? persistedOffset : defaultStartTime,
+      ),
     );
     syncPlayheadToTimelineStart();
     playerCurrentTime.value = timelinePlayheadTime.value;
@@ -5831,6 +5878,7 @@ function enqueueManualAssetVideoPreview(task) {
 }
 
 function recordCurrentAssetVideoPropertyDraft(values) {
+  if (selectedVideoIsSpecialSegment.value) return;
   const assetId = String(selectedVideoAssetId.value || '').trim();
   if (!assetId) return;
   const revision = (assetVideoPropertyRevisions.get(assetId) || 0) + 1;
@@ -6097,6 +6145,8 @@ async function runAssetVideoPreprocessQueue() {
 
 function scheduleProjectAssetPropertyUpdate(assetId, values) {
   if (activeProjectReadOnly.value) return;
+  // 采访片段（special 素材）不在 clips/area 中，不能走 area 属性写入。
+  if (selectedVideoIsSpecialSegment.value) return;
   const normalizedAssetId = String(assetId || '').trim();
   const projectDir = activeProjectDir.value;
   if (!normalizedAssetId || !projectDir) return;
@@ -6739,12 +6789,59 @@ function getTemplateAreaOffsetPayload(assetId, baseOffsetMs) {
   });
 }
 
+// 模板里显式写了 <area offset="..."> 的素材：源入点由模板（PR 工程）决定，
+// 新建工程时不能再按“源片居中”覆盖，否则采访片段会被挪到原片正中间。
+let templateExplicitOffsetCacheSource = '';
+let templateExplicitOffsetCacheIds = new Set();
+
+function getTemplateExplicitOffsetAssetIds() {
+  const content = String(activeTemplateLocalInfo.value?.xmlContent || '');
+  if (content === templateExplicitOffsetCacheSource) {
+    return templateExplicitOffsetCacheIds;
+  }
+  const assetIds = new Set();
+  if (content) {
+    try {
+      const xml = new DOMParser().parseFromString(content, 'text/xml');
+      if (!xml.querySelector('parsererror')) {
+        xml.querySelectorAll('area').forEach((area) => {
+          if (!area.hasAttribute('offset')) return;
+          const assetId = String(area.getAttribute('asset-id') || '').trim();
+          if (assetId) assetIds.add(assetId);
+        });
+      }
+    } catch (_) {
+      // 解析失败时按“没有显式入点”处理，保持原有的自动居中行为。
+    }
+  }
+  templateExplicitOffsetCacheSource = content;
+  templateExplicitOffsetCacheIds = assetIds;
+  return assetIds;
+}
+
 async function initializeVideoDefaultOffset(video) {
   const assetId = String(video?.assetId || '').trim();
   if (!activeProjectDir.value || !assetId) return;
 
   const areaMatches = findTemplateAreaMatches(assetId);
   if (areaMatches.length === 0) return;
+
+  // 模板已经给了源入点：直接沿用它，只把预览时间轴同步到该位置。
+  if (getTemplateExplicitOffsetAssetIds().has(assetId)) {
+    const projectOffsetSeconds = getPersistedAssetOffsetSeconds(assetId);
+    const templateOffsetSeconds = getTemplateExplicitOffsetSeconds(assetId);
+    // 优先用 projectFile 的持久化值；还没生成 projectFile（assets-online）时
+    // 退回模板里的 offset，绝不能写成 0，否则预览会从头播。
+    const offsetSeconds = projectOffsetSeconds !== null
+      ? projectOffsetSeconds
+      : templateOffsetSeconds !== null
+        ? templateOffsetSeconds
+        : 0;
+    videoTimelineStateCache[video.id] = {
+      startTime: Math.max(0, offsetSeconds),
+    };
+    return;
+  }
 
   const videoDurationSeconds = Number(video.durationSeconds) || 0;
   const templateDurationSeconds =
@@ -6919,6 +7016,20 @@ function revealPausedVideoFrame(video, targetTime = 0, updateControls = null) {
 
 function handleMainVideoLoadedData() {
   const video = mainVideoRef.value;
+  // 在线素材创建时还读不到真实时长，时间线是"入点 + 片段时长"的估算值；
+  // 视频加载后补上真实时长，避免进度条/选区被截短。
+  const mediaDuration = Number(video?.duration);
+  if (Number.isFinite(mediaDuration) && mediaDuration > 0) {
+    timeline.totalDuration = Math.max(timeline.totalDuration, mediaDuration);
+    timeline.startTime = clampTimelineStart(timeline.startTime);
+    if (!timelinePreviewSeeking.value) {
+      // 让 reveal 的目标时间仍然是用户/缓存指定的入点。
+      timelinePlayheadTime.value = Math.min(
+        timeline.totalDuration,
+        Math.max(0, timeline.startTime),
+      );
+    }
+  }
   const targetTime = pendingMainVideoSeekTime ?? timelinePlayheadTime.value;
   timelinePreviewSeeking.value = true;
   revealPausedVideoFrame(video, targetTime, () => {
@@ -6945,6 +7056,9 @@ function handleModalVideoLoadedMetadata() {
 // 将用户调整后的素材偏移写回工程 XML。
 async function persistSelectedVideoOffset(assetId, offsetMs) {
   if (selectedVideoPropertiesLocked.value) return;
+  // 采访片段（special 素材）的时间信息不在 clips/area 中，不能走 area 偏移写入，
+  // 否则会报 “projectFile.xml 中未找到对应的 area”；这类素材的时序由 segments 维护。
+  if (findTemplateAreaMatches(assetId).length === 0) return;
   if (!activeProjectDir.value || !assetId) return;
 
   try {
@@ -6962,12 +7076,22 @@ async function persistSelectedVideoOffset(assetId, offsetMs) {
       areaOffsets,
     });
   } catch (error) {
-    systemMessage.error(error?.message || '时间偏移更新失败');
+    // Tauri 命令失败时返回的是字符串，error.message 为空，直接展示真实原因便于定位
+    const message = typeof error === 'string' ? error : (error?.message || '');
+    systemMessage.error(message || '时间偏移更新失败');
   }
 }
 
 function scheduleSelectedVideoOffsetPersist() {
   if (selectedVideoPropertiesLocked.value) return;
+  // 采访片段没有对应的 area，跳过自动保存，避免导出前 flush 时弹出错误提示
+  if (selectedVideoIsSpecialSegment.value) {
+    if (offsetPersistTimer) {
+      window.clearTimeout(offsetPersistTimer);
+      offsetPersistTimer = null;
+    }
+    return;
+  }
   if (offsetPersistTimer) {
     window.clearTimeout(offsetPersistTimer);
   }
@@ -8690,7 +8814,11 @@ function handleTransformerError(message) {
 }
 
 function isSupportedTemplateVideoFile(fileName) {
-  return /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(String(fileName || ''));
+  return /\.(mp4|mov|m4v|avi|mkv|webm|wav|mp3|m4a|aac|flac|ogg)$/i.test(String(fileName || ''));
+}
+
+function isTemplateAudioFile(fileName) {
+  return /\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(String(fileName || ''));
 }
 
 function getTemplateAssetRemoteInfo(fileName) {
@@ -8761,12 +8889,15 @@ async function markTemplateAssetDownloaded(fileName, localPath) {
     );
     const cachedState = getVideoTimelineState(selectedVideo.id || selectedVideo.name);
     const centeredStartTime = Math.max(0, (duration - selectionDuration) / 2);
+    const persistedOffset = getPersistedAssetOffsetSeconds(selectedVideo.assetId);
     timeline.totalDuration = duration;
     timeline.selectedDuration = selectionDuration;
     timeline.startTime = clampTimelineStart(
-      Number.isFinite(cachedState?.startTime)
-        ? cachedState.startTime
-        : centeredStartTime,
+      resolvePreviewStartSeconds(
+        selectedVideo.assetId,
+        cachedState?.startTime,
+        persistedOffset !== null ? persistedOffset : centeredStartTime,
+      ),
     );
     videoTimelineStateCache[selectedVideo.id || selectedVideo.name] = {
       startTime: timeline.startTime,
@@ -8800,13 +8931,23 @@ function collectTemplateVideoFileNames() {
   if (xmlContent) {
     const xml = new DOMParser().parseFromString(xmlContent, 'text/xml');
     if (!xml.querySelector('parsererror')) {
+      // 只补下载模板自有素材目录里的音频（如 audio-bg 背景音乐），
+      // 避免把工程里的录音等本地文件误当成模板资源去 BOS 拉取
+      const templateAssetsDir = String(activeTemplateLocalInfo.value?.assetsDir || '')
+        .replace(/\\/g, '/')
+        .replace(/\/+$/, '')
+        .toLowerCase();
       Array.from(xml.querySelectorAll('filepath')).forEach((element) => {
         const rawPath = String(element.textContent || '').trim();
         const fileName = getFileNameFromPath(rawPath);
+        const normalizedPath = rawPath.replace(/\\/g, '/').toLowerCase();
+        const belongsToTemplateAssets = normalizedPath.includes('template/assets/')
+          || Boolean(templateAssetsDir && normalizedPath.startsWith(`${templateAssetsDir}/`));
         if (
           rawPath &&
           !/^(?:https?:|file:|asset:)/i.test(rawPath) &&
-          isSupportedTemplateVideoFile(fileName)
+          isSupportedTemplateVideoFile(fileName) &&
+          (!isTemplateAudioFile(fileName) || belongsToTemplateAssets)
         ) {
           fileNames.set(fileName.toLowerCase(), fileName);
         }
@@ -8844,7 +8985,8 @@ async function collectMissingTemplateVideoTasks() {
 
 async function invokeTemplateAssetDownload(task, downloadId) {
   let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       if (
         templateDownloadCancelRequested.value ||
@@ -8870,7 +9012,15 @@ async function invokeTemplateAssetDownload(task, downloadId) {
       });
     } catch (error) {
       lastError = error;
-      if (attempt === 0 && isBosPresignedUrlExpiredError(error)) continue;
+      if (
+        attempt < maxAttempts - 1 &&
+        isTransientTemplateAssetDownloadError(error)
+      ) {
+        await new Promise((resolve) =>
+          window.setTimeout(resolve, 800 * (attempt + 1)),
+        );
+        continue;
+      }
       throw error;
     }
   }
@@ -9274,6 +9424,50 @@ function parseTemplateDemoPath(xmlContent) {
   return getElementText(xmlContent, 'demo-path');
 }
 
+// 读取 projectFile.xml 里已持久化的素材入点（秒）。预览一律以它为准：
+// 它既是模板带进来的 PR 时间点，也是用户手动调过之后的最终值。
+function getPersistedAssetOffsetSeconds(assetId) {
+  const normalizedAssetId = String(assetId || '').trim();
+  if (!normalizedAssetId || !activeProjectFileXmlContent.value) return null;
+  const offsets = parseProjectMaxOffsets(activeProjectFileXmlContent.value);
+  const offsetMs = offsets.get(normalizedAssetId);
+  return Number.isFinite(offsetMs) ? Math.max(0, offsetMs / 1000) : null;
+}
+
+// projectFile 内容可能还没加载（例如 assets-online 的模板先下载素材），
+// 这时直接从模板 XML 的 <area offset> 取入点，避免预览退回"居中"导致
+// 所有采访片段都从同一个位置开始播。
+function getTemplateExplicitOffsetSeconds(assetId) {
+  const normalizedAssetId = String(assetId || '').trim();
+  if (!normalizedAssetId) return null;
+  const xmlContent = getActiveTemplateXmlContent();
+  if (!xmlContent) return null;
+  try {
+    const xml = new DOMParser().parseFromString(xmlContent, 'text/xml');
+    if (xml.querySelector('parsererror')) return null;
+    let offsetMs = null;
+    xml.querySelectorAll('area').forEach((area) => {
+      if (String(area.getAttribute('asset-id') || '').trim() !== normalizedAssetId) return;
+      if (!area.hasAttribute('offset')) return;
+      const value = Number(area.getAttribute('offset'));
+      if (!Number.isFinite(value)) return;
+      offsetMs = offsetMs === null ? value : Math.max(offsetMs, value);
+    });
+    return offsetMs === null ? null : Math.max(0, offsetMs / 1000);
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolvePreviewStartSeconds(assetId, cachedStartTime, fallbackStartTime) {
+  if (Number.isFinite(cachedStartTime)) return cachedStartTime;
+  const persisted = getPersistedAssetOffsetSeconds(assetId);
+  if (persisted !== null) return persisted;
+  const templateOffset = getTemplateExplicitOffsetSeconds(assetId);
+  if (templateOffset !== null) return templateOffset;
+  return fallbackStartTime;
+}
+
 function parseProjectMaxOffsets(projectFileXml) {
   const maxOffsets = new Map();
   const recordOffset = (assetId, offsetValue) => {
@@ -9337,6 +9531,24 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
     id: asset.getAttribute('id') || '',
     filepath: asset.getAttribute('filepath') || '',
   }));
+  const segmentItems = directChildren
+    .filter((child) => child.tagName.toLowerCase() === 'segments')
+    .map((node) => ({
+      key: node.getAttribute('key') || '',
+      duration: Number(node.getAttribute('duration')) || 0,
+      prompt: node.getAttribute('prompt') || '',
+      offset: Number(node.getAttribute('offset')) || 0,
+      subSegments: Array.from(node.children)
+        .filter((child) => child.tagName.toLowerCase() === 'subsegments')
+        .map((sub) => ({
+          assetId: sub.getAttribute('asset-id') || '',
+          start: Number(sub.getAttribute('start')) || 0,
+          end: Number(sub.getAttribute('end')) || 0,
+          voiceOnly:
+            String(sub.getAttribute('voiceOnly') || '').trim().toLowerCase() ===
+            'true',
+        })),
+    }));
   const comment =
     directChildren
       .find((child) => child.tagName.toLowerCase() === 'comment')
@@ -9356,6 +9568,8 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
     special,
     shot: comment,
     count: special ? 0 : defaultAssets.length,
+    segments: segmentItems,
+    segmentCount: segmentItems.length,
     durationRange: formatMaterialDurationRange(minDuration, maxDuration),
     defaultAssets: defaultAssetItems,
     parentGroupId: parentGroup?.id || '',
@@ -9834,7 +10048,7 @@ async function loadMyProjects() {
 
 function showCreateTemplate() {
   if (blockWhileMaterialImporting()) return;
-  router.push({ name: 'create-template' });
+  router.push({ name: 'create-template', query: { new: '1' } });
 }
 
 function handleAccountLogout() {

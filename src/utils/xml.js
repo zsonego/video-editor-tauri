@@ -63,6 +63,182 @@ export function assetPath(filename) {
   return filename ? `template/assets/${filename}` : '';
 }
 
+// 采访录音（recording 轨）统一由模板的采访素材生成：
+// - audioParts：每个 S 的完整音频（默认）
+// - subSegments：仅老模板没有 audioParts 时兜底（音频分段本身只给 AI 用）
+// 旧版本保存回来的自动片段会被过滤掉，避免沿用被裁短的时长。
+export function collectInterviewRecordingClips(model) {
+  // 旧版本 client 会把自动生成的采访 recording clip 一起存回模板；
+  // 再次保存时这些旧片段的时长可能是错误的（例如被音频分段裁短），
+  // 这里按文件名识别出采访素材并丢弃，统一由 audioParts 重新生成。
+  const interviewAssetNames = new Set();
+  (model.mediaGroups || [])
+    .filter((group) => group.special)
+    .forEach((group) => {
+      (group.assets || []).forEach((assetItem) => {
+        const name = filepathName(String(assetItem?.filepath || '')).toLowerCase();
+        if (name) interviewAssetNames.add(name);
+      });
+      (group.segments || []).forEach((segment) => {
+        (segment.audioParts || []).forEach((part) => {
+          const name = filepathName(String(part.filepath || '')).toLowerCase();
+          if (name) interviewAssetNames.add(name);
+        });
+      });
+    });
+  const userRecordingClips = (model.tracks.recordingClips || []).filter(
+    (clip) => !interviewAssetNames.has(filepathName(String(clip.filepath || '')).toLowerCase()),
+  );
+  const recordingEntryKeys = new Set(
+    userRecordingClips.map((clip) => (
+      `${Math.round(n(clip.starttime))}:${filepathName(String(clip.filepath || '')).toLowerCase()}`
+    )),
+  );
+  const assetById = new Map();
+  (model.mediaGroups || []).forEach((group) => {
+    (group.assets || []).forEach((assetItem) => {
+      if (assetItem?.id) assetById.set(assetItem.id, assetItem);
+    });
+  });
+  const interviewRecordingClips = [];
+  const recordingClipAssetIds = new Set();
+  // 旧模板里保存过的采访 recording clip 带用户填写的旁白/提示词，
+  // 按 asset id 记下来，重建录音片段时沿用。
+  const existingClipMetaById = new Map();
+  (model.tracks.recordingClips || []).forEach((clip) => {
+    const id = String(clip.id || '').trim();
+    if (!id || existingClipMetaById.has(id)) return;
+    existingClipMetaById.set(id, {
+      narration: String(clip.narration || ''),
+      prompt: String(clip.prompt || ''),
+    });
+  });
+  const appendInterviewRecordingClip = (starttime, endtime, asset, sourcePart = null) => {
+    const filepath = String(asset?.filepath || '');
+    if (!filepath) return;
+    const safeStart = Math.round(starttime);
+    const safeEnd = Math.round(endtime);
+    if (!Number.isFinite(safeStart) || !Number.isFinite(safeEnd) || safeEnd <= safeStart) {
+      return;
+    }
+    const entryKey = `${safeStart}:${filepathName(filepath).toLowerCase()}`;
+    if (recordingEntryKeys.has(entryKey)) return;
+    recordingEntryKeys.add(entryKey);
+    // recording 片段的 id 对应音频 asset，interviewMedia 用它找到音量和文件名。
+    const assetId = String(asset?.id || '');
+    const recordingId = assetId && !recordingClipAssetIds.has(assetId)
+      ? assetId
+      : '';
+    if (recordingId) recordingClipAssetIds.add(recordingId);
+    const meta = existingClipMetaById.get(assetId);
+    const narration = sourcePart && sourcePart.narration !== undefined
+      ? String(sourcePart.narration)
+      : (meta ? meta.narration : '');
+    const prompt = sourcePart && sourcePart.prompt !== undefined
+      ? String(sourcePart.prompt)
+      : (meta ? meta.prompt : '');
+    interviewRecordingClips.push({
+      ...(recordingId ? { id: recordingId } : {}),
+      starttime: safeStart,
+      // 音频文件可能比源范围少一帧，留 50ms 余量
+      endtime: safeStart + Math.max(1, safeEnd - safeStart - 50),
+      narration,
+      prompt,
+      // 编辑时把旁白/提示词写回这个 audioParts 条目，重建时才能保留
+      ...(sourcePart ? { audioPartRef: sourcePart } : {}),
+      filepath,
+      // 预览模板需要绝对路径给 composer 直接打开；持久化模板仍用相对 filepath
+      ...(asset?.sourcePath ? { sourcePath: String(asset.sourcePath) } : {}),
+    });
+  };
+
+  const appendSegmentVideoAudio = (segment) => {
+    const key = String(segment?.key || '').trim();
+    if (!key) return false;
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const clipPattern = new RegExp(`^#SEG_VIDEO_${escapedKey}_S\\d+$`, 'i');
+    const clip = (model.clips || []).find((candidate) =>
+      clipPattern.test(String(candidate?.name || '')),
+    );
+    if (!clip) return false;
+    const starttime = Math.round(n(clip.starttime));
+    const duration = n(clip.duration);
+    if (!Number.isFinite(starttime) || !Number.isFinite(duration) || duration <= 0) {
+      return false;
+    }
+    const area = (clip.areas || []).find((candidate) => candidate?.assetId);
+    if (!area) return false;
+    const asset = area.asset || assetById.get(area.assetId);
+    if (!asset) return false;
+    appendInterviewRecordingClip(starttime, starttime + duration, asset);
+    return true;
+  };
+
+  (model.mediaGroups || [])
+    .filter((group) => group.special)
+    .forEach((group) => {
+      (group.segments || []).forEach((segment) => {
+        const offset = Math.round(n(segment.offset));
+        const voiceSubSegments = (segment.subSegments || [])
+          .filter((subSegment) => subSegment.voiceOnly && subSegment.assetId);
+        const audioParts = (segment.audioParts || [])
+          .filter((part) => part.assetId || part.filepath);
+        // 音频分段（subSegments）只是给 AI Agent 的分段配置，不参与视频合成；
+        // recording 轨始终使用每个 S 的完整音频，只有老模板没有 audioParts 时才退回 subSegments。
+        const entries = audioParts.length ? audioParts : voiceSubSegments;
+        // 同一个音频 asset 被切分成多段时合并成一条 recording clip：
+        // composer 每个 clip 都从文件 0 开始读，拆成多条会重复播放同一段音频。
+        const entriesByAsset = new Map();
+        entries.forEach((entry) => {
+          const assetKey = String(entry.assetId || entry.filepath || '');
+          if (!assetKey) return;
+          const start = n(entry.start);
+          const end = n(entry.end);
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+          const existing = entriesByAsset.get(assetKey);
+          if (existing) {
+            existing.start = Math.min(existing.start, start);
+            existing.end = Math.max(existing.end, end);
+          } else {
+            entriesByAsset.set(assetKey, { entry, start, end });
+          }
+        });
+        entriesByAsset.forEach(({ entry, start, end }) => {
+          const asset = assetById.get(entry.assetId) ||
+            (entry.filepath ? { filepath: entry.filepath } : null);
+          if (!asset) return;
+          appendInterviewRecordingClip(
+            offset + start,
+            offset + end,
+            asset,
+            audioParts.length ? entry : null,
+          );
+        });
+        // 该 O 没有独立采访音频时（旧模板或 PR 未标 #SEG_AUDIO），
+        // 用 ITV 视频自带音频补一条，避免混合工程里某几段没声音。
+        if (entries.length === 0) appendSegmentVideoAudio(segment);
+      });
+    });
+
+  // 兼容没有独立音频 asset 的旧模板：用 #SEG_VIDEO clip 的 ITV 音频
+  if (interviewRecordingClips.length === 0) {
+    (model.clips || []).forEach((clip) => {
+      if (!/^#SEG_VIDEO_/i.test(String(clip?.name || ''))) return;
+      const starttime = Math.round(n(clip.starttime));
+      const duration = n(clip.duration);
+      if (!Number.isFinite(starttime) || !Number.isFinite(duration) || duration <= 0) {
+        return;
+      }
+      const area = (clip.areas || []).find((candidate) => candidate?.assetId);
+      if (!area) return;
+      const asset = area.asset || assetById.get(area.assetId);
+      if (!asset) return;
+      appendInterviewRecordingClip(starttime, starttime + duration, asset);
+    });
+  }
+  return { userRecordingClips, interviewRecordingClips };
+}
+
 export function buildXml(model, options = {}) {
   const layout = resolutionSize(model.resolution);
   const resolveLutStyle =
@@ -111,10 +287,12 @@ export function buildXml(model, options = {}) {
     );
   }
 
-  const recordingClips = model.tracks.recordingClips || [];
-  if (recordingClips.length) {
+  const { userRecordingClips, interviewRecordingClips } =
+    collectInterviewRecordingClips(model);
+  const allRecordingClips = userRecordingClips.concat(interviewRecordingClips);
+  if (allRecordingClips.length) {
     lines.push('            <track id="recording" z-index="4">');
-    recordingClips.forEach((clip) => {
+    allRecordingClips.forEach((clip) => {
       lines.push(
         `                <clip starttime="${attr(n(clip.starttime))}" endtime="${attr(n(clip.endtime))}"${clip.id ? ` id="${attr(clip.id)}"` : ''}>`,
         `                    <narration>${text(clip.narration)}</narration>`,
@@ -123,6 +301,9 @@ export function buildXml(model, options = {}) {
         '                </clip>',
       );
     });
+    // mode=1 走 sidechaincompress，能正确连接 voice 侧链；其它 mode 会触发
+    // composer 未连接 asplit 侧链的原生 -6 bug。
+    lines.push('                <ducking depth="0.5" mode="1" />');
     lines.push('            </track>');
   } else if (model.tracks.recording) {
     lines.push(
@@ -150,7 +331,10 @@ export function buildXml(model, options = {}) {
         });
         (segment.audioParts || []).forEach((part) => {
           lines.push(
-            `                <audioParts start="${attr(n(part.start))}" end="${attr(n(part.end))}"></audioParts>`,
+            `                <audioParts start="${attr(n(part.start))}" end="${attr(n(part.end))}"` +
+              (part.assetId ? ` asset-id="${attr(part.assetId)}"` : '') +
+              (part.filepath ? ` filepath="${attr(part.filepath)}"` : '') +
+              '></audioParts>',
           );
         });
         lines.push('            </segments>');
@@ -221,10 +405,21 @@ export function buildXml(model, options = {}) {
           ? 0
           : percent(beauty.lutIntensity, 100) / 100;
       const rotation = n(area.rotate);
+      // offset：从源素材第几毫秒开始取（PR 生成的采访片段靠它表达原片入点）。
+      // hasOffset 用来区分“显式从 0 开始”和“老模板没有入点”，前者不能被自动居中覆盖。
+      const areaOffset = Math.max(0, Math.round(n(area.offset)));
+      const hasAreaOffset = area.hasOffset === true || areaOffset > 0;
+      // sourceDuration：真正从源素材读取的时长；缺省与片段时长一致。
+      const areaSourceDurationRaw = Math.round(n(area.sourceDuration, 0));
+      const clipDurationMs = Math.max(1, Math.round(n(clip.duration, 1)));
+      const areaSourceDuration = Math.max(
+        1,
+        areaSourceDurationRaw > 0 ? areaSourceDurationRaw : clipDurationMs,
+      );
       lines.push(
-        `                <area id="${attr(area.id)}" asset-id="${attr(area.assetId)}" index="${attr(Math.max(0, Math.round(n(area.index, 1))))}" opacity="${attr(opacity(area.opacity))}">`,
+        `                <area id="${attr(area.id)}" asset-id="${attr(area.assetId)}" index="${attr(Math.max(0, Math.round(n(area.index, 1))))}" opacity="${attr(opacity(area.opacity))}"${hasAreaOffset ? ` offset="${attr(areaOffset)}"` : ''}>`,
         '                    <source>',
-        `                        <duration>${n(clip.duration)}</duration>`,
+        `                        <duration>${areaSourceDuration}</duration>`,
         '                    </source>',
         '                    <transform>',
         `                        <mirror>${text(area.mirror)}</mirror>`,
@@ -373,10 +568,15 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
             },
           ),
           audioParts: directChildren(segmentNode, 'audioParts').map(
-            (audioPartNode) => ({
-              start: n(audioPartNode.getAttribute('start')),
-              end: n(audioPartNode.getAttribute('end')),
-            }),
+            (audioPartNode) => {
+              const oldAssetId = audioPartNode.getAttribute('asset-id') || '';
+              return {
+                start: n(audioPartNode.getAttribute('start')),
+                end: n(audioPartNode.getAttribute('end')),
+                assetId: assetIdMap.get(oldAssetId) || oldAssetId,
+                filepath: audioPartNode.getAttribute('filepath') || '',
+              };
+            },
           ),
         }),
       );
@@ -526,6 +726,10 @@ export function parseXml(xmlText, { preserveIds = false } = {}) {
             : legacyY,
           width: usePropertyGeometry ? propertyWidth : legacyWidth,
           height: usePropertyGeometry ? propertyHeight : legacyHeight,
+          // 源素材入点（毫秒）。老模板没有该属性时保持 0。
+          offset: Math.max(0, Math.round(n(areaNode.getAttribute('offset')))),
+          // 是否显式写了 offset（包括 offset="0"），用于区分"从 0 开始"和"没有入点"。
+          hasOffset: areaNode.hasAttribute('offset'),
         };
       },
     );

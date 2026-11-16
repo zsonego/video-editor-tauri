@@ -193,7 +193,10 @@ export function getInterviewTimelineClips(xmlContent, Parser = globalThis.DOMPar
 
       parsedSubSegments.forEach(({ subSegmentIndex, start, end, voiceOnly, assetId }) => {
         const audio = voiceOnly ? recordingByAssetId.get(assetId) : null;
-        const filepath = voiceOnly ? audio?.filepath || '' : videoByAssetId.get(assetId) || '';
+        // 采访独立音频 asset 也挂在 default-asset 里；没有 recording 片段时直接用它
+        const filepath = voiceOnly
+          ? (audio?.filepath || videoByAssetId.get(assetId) || '')
+          : (videoByAssetId.get(assetId) || '');
         const id = `interview-clip-${assetIndex}-${segmentIndex}-${subSegmentIndex}`;
         const optionId = `interview-audio-${assetIndex}-${segmentIndex}-${subSegmentIndex}`;
         let filename = filepath.split('?')[0].replaceAll('\\', '/').split('/').pop() || '';

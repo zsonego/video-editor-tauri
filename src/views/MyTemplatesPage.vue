@@ -71,7 +71,7 @@ function goHome() {
 }
 
 function createTemplate() {
-  router.push({ name: 'create-template' });
+  router.push({ name: 'create-template', query: { new: '1' } });
 }
 
 function openProjectLibrary() {

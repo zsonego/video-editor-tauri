@@ -52,7 +52,7 @@ import AccountCenterMenu from '../components/AccountCenterMenu.vue';
 import WholeVideoPreviewModal from '../components/WholeVideoPreviewModal.vue';
 import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
 import { getTransitionEffects } from '../api/dict';
-import { assetPath, buildXml, generateId, parseXml } from '../utils/xml';
+import { assetPath, buildXml, collectInterviewRecordingClips, generateId, parseXml } from '../utils/xml';
 import {
   canUseTemplateFactory,
   clearCurrentPermissions,
@@ -390,6 +390,14 @@ const selectedSpecialSubSegments = computed(() => {
   if (!Array.isArray(segment.subSegments)) segment.subSegments = [];
   return segment.subSegments;
 });
+// 录音层展示：用户录音 + 由采访 audioParts 派生的音频片段（与生成 XML 的结果一致）。
+const recordingTrackClips = computed(() => {
+  const { userRecordingClips, interviewRecordingClips } =
+    collectInterviewRecordingClips(model);
+  return [...userRecordingClips, ...interviewRecordingClips].sort(
+    (left, right) => Number(left.starttime) - Number(right.starttime),
+  );
+});
 const displayedTransitionEffects = computed(() => {
   const selectedValue = selectedClip.value?.transition?.effect;
   if (
@@ -408,6 +416,31 @@ const displayedTransitionEffects = computed(() => {
   ];
 });
 
+// 采访分组的素材（special media-asset）：不进入普通素材选择器，但 clip 的 area
+// 会引用它们（采访视频），需要参与"素材是否已删除"校验和缩略图展示。
+const SPECIAL_VIDEO_EXTENSION_PATTERN =
+  /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i;
+
+function isVideoAssetEntry(asset) {
+  return SPECIAL_VIDEO_EXTENSION_PATTERN.test(
+    String(asset?.filepath || '').split('?')[0],
+  );
+}
+
+const specialVideoAssets = computed(() =>
+  model.mediaGroups
+    .filter((group) => group.special)
+    .flatMap((group) =>
+      group.assets
+        .filter((asset) => isVideoAssetEntry(asset))
+        .map((asset) => ({
+          ...asset,
+          groupId: group.id,
+          groupName: group.name,
+        })),
+    ),
+);
+
 const allAssets = computed(() =>
   model.mediaGroups
     .filter((group) => !group.special)
@@ -423,7 +456,13 @@ const allVideoAssets = computed(() =>
   allAssets.value.filter((asset) => asset.mediaType !== 'audio'),
 );
 const videoAssetById = computed(
-  () => new Map(allVideoAssets.value.map((asset) => [asset.id, asset])),
+  () =>
+    new Map(
+      [...allVideoAssets.value, ...specialVideoAssets.value].map((asset) => [
+        asset.id,
+        asset,
+      ]),
+    ),
 );
 const areaAssetGroupTabs = computed(() => [
   {
@@ -481,7 +520,9 @@ function visibleAssetsForGroup(group) {
 
 const configuredAssetCount = computed(() => allAssets.value.length);
 const invalidAreaCount = computed(() => {
-  const ids = new Set(allAssets.value.map((asset) => asset.id));
+  const ids = new Set(
+    [...allAssets.value, ...specialVideoAssets.value].map((asset) => asset.id),
+  );
   return model.clips.reduce(
     (total, clip) =>
       total +
@@ -797,6 +838,8 @@ const specialAudioParts = computed(() => {
       .map((part) => ({
         start: Math.max(0, Number(part.start) || 0),
         end: Math.max(0, Number(part.end) || 0),
+        assetId: part.assetId || '',
+        filepath: part.filepath || '',
       }))
       .filter((part) => part.end > part.start);
   }
@@ -820,7 +863,7 @@ function isSpecialAudioPartAdded(part) {
 function addSpecialAudioPart(part) {
   const { audio, video } = specialGroupMediaAssets();
   selectedSpecialSubSegments.value.push({
-    assetId: audio?.id || video?.id || '',
+    assetId: part.assetId || audio?.id || video?.id || '',
     start: Math.max(0, Number(part.start) || 0),
     end: Math.max(0, Number(part.end) || 0),
     voiceOnly: true,
@@ -888,23 +931,59 @@ function resetSpecialSplitInput() {
 }
 
 function specialGroupMediaAssets() {
-  const assets = selectedSpecialSegmentContext.value?.group?.assets || [];
-  const video = assets.find((asset) =>
-    /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || ''),
+  const context = selectedSpecialSegmentContext.value;
+  const group = context?.group;
+  const assets = group?.assets || [];
+  const key = String(context?.key || '').trim();
+  const clip = key
+    ? model.clips.find((candidate) => {
+        const label = String(candidate?.name || '');
+        const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`^#SEG_VIDEO_${escapedKey}_S\\d+$`, 'i').test(label);
+      })
+    : null;
+  const videoAssetId = String(
+    clip?.areas?.find((area) => area?.assetId)?.assetId || '',
   );
-  const audio = assets.find((asset) =>
-    /\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || ''),
-  );
+  const normalVideoAsset = (model.mediaGroups || [])
+    .flatMap((group) => group.assets || [])
+    .find((asset) => asset.id === videoAssetId);
+  const videoName = String(normalVideoAsset?.filepath || '')
+    .split(/[\\/]/)
+    .pop()
+    .toLowerCase();
+  const video = (videoName
+    ? assets.find((asset) =>
+        /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || '') &&
+        String(asset.filepath || '').split(/[\\/]/).pop().toLowerCase() === videoName)
+    : null)
+    || assets.find((asset) => /\.(mp4|mov|m4v|avi)$/i.test(asset.filepath || ''));
+  const audioPrefix = key ? `itv_audio_${key.toLowerCase()}_` : '';
+  const audio = (audioPrefix
+    ? assets.find((asset) => {
+        if (!/\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || '')) return false;
+        const name = String(asset.filepath || '').split(/[\\/]/).pop().toLowerCase();
+        return name.startsWith(audioPrefix);
+      })
+    : null)
+    || assets.find((asset) =>
+      /\.(wav|mp3|m4a|aac|flac)$/i.test(asset.filepath || ''),
+    );
   // 分段的音频通常与采访视频同源：没有独立音频素材时直接复用视频素材。
   return { audio: audio || video, video };
 }
 
 function setSpecialSubSegmentVoiceOnly(subSegment, voiceOnly) {
   const { audio, video } = specialGroupMediaAssets();
+  const segment = selectedSpecialSegmentContext.value?.segment;
+  const matchedPart = (segment?.audioParts || []).find((part) =>
+    Number(part.start) === Number(subSegment.start) &&
+    Number(part.end) === Number(subSegment.end));
   subSegment.voiceOnly = Boolean(voiceOnly);
-  if (subSegment.voiceOnly && audio) {
-    subSegment.assetId = audio.id;
-  } else if (!subSegment.voiceOnly && video) {
+  if (subSegment.voiceOnly) {
+    subSegment.assetId = matchedPart?.assetId || subSegment.assetId ||
+      audio?.id || video?.id || '';
+  } else if (video) {
     subSegment.assetId = video.id;
   }
 }
@@ -1912,6 +1991,15 @@ function closeRecordingClipEditor() {
 function saveRecordingClipEditor() {
   const draft = recordingClipDraft.value;
   if (!draft) return;
+  // 采访音频片段是自动生成的，把旁白/提示词写回对应的 audioParts 条目，
+  // 重新生成模板时才能保留。
+  if (draft.clip?.audioPartRef) {
+    draft.clip.audioPartRef.narration = draft.narration;
+    draft.clip.audioPartRef.prompt = draft.prompt;
+    closeRecordingClipEditor();
+    showToast('音频提示词已更新，生成模板后写入 XML');
+    return;
+  }
   if (!(model.tracks.recordingClips || []).includes(draft.clip)) {
     closeRecordingClipEditor();
     showToast('录音片段已更新，请重新选择。', 'warning');
@@ -1924,8 +2012,8 @@ function saveRecordingClipEditor() {
 }
 
 function sequenceAudioTrackSourcePath(track) {
-  if (track === 'recording' && model.tracks.recordingClips?.length) {
-    return model.tracks.recordingClips.find((clip) => clip.sourcePath)?.sourcePath || '';
+  if (track === 'recording' && recordingTrackClips.value.length) {
+    return recordingTrackClips.value.find((clip) => clip.sourcePath)?.sourcePath || '';
   }
   return String(selectedFilePaths[track] || '').trim();
 }
@@ -2998,8 +3086,12 @@ function validateModel({ forPreview = false } = {}) {
   if (!forPreview && !model.tracks.fixedMaterial)
     return '请先上传必需的固定素材视频。';
 
-  const assetIds = new Set(allAssets.value.map((asset) => asset.id));
-  const assetById = new Map(allAssets.value.map((asset) => [asset.id, asset]));
+  const areaAssetEntries = [
+    ...allAssets.value,
+    ...specialVideoAssets.value,
+  ];
+  const assetIds = new Set(areaAssetEntries.map((asset) => asset.id));
+  const assetById = new Map(areaAssetEntries.map((asset) => [asset.id, asset]));
   if (forPreview) {
     const requiredTracks = [
       ['background', '背景底层'],
@@ -3537,7 +3629,8 @@ function applyTemplateForEditing(
         payload.projectRoot,
         asset.filepath,
       );
-      if (asset.sourcePath && asset.mediaType !== 'audio' && !group.special) {
+      // 采访分组的视频素材也要生成缩略图（wav 等音频文件跳过）。
+      if (asset.sourcePath && isVideoAssetEntry(asset)) {
         asset.thumbnailStatus = 'loading';
       }
     });
@@ -3562,10 +3655,9 @@ function applyTemplateForEditing(
   if (templateId) activeLocalTemplateKey.value = String(templateId);
   Object.assign(selectedFilePaths, resolvedSelections);
   const videoAssets = model.mediaGroups
-    .filter((group) => !group.special)
     .flatMap((group) =>
       group.assets.filter(
-        (asset) => asset.sourcePath && asset.mediaType !== 'audio',
+        (asset) => asset.sourcePath && isVideoAssetEntry(asset),
       ),
     );
   videoAssets.forEach(enqueueThumbnail);
@@ -3697,6 +3789,14 @@ function activateCreateTemplatePage() {
     prBridgePageActive = true;
     thumbnailPageDisposed = false;
     startPrBridgeForPage();
+  }
+  // 从「我的模板 / 工程库」点“创建模板”时带 new=1，强制重置 KeepAlive 缓存的旧模板。
+  if (String(route.query.new || '') === '1') {
+    replaceModel(createInitialModel());
+    const nextQuery = { ...route.query };
+    delete nextQuery.new;
+    void router.replace({ name: 'create-template', query: nextQuery });
+    return;
   }
   void loadCustomTemplateForEditing(route.query.customTemplateId);
 }
@@ -4337,8 +4437,8 @@ onBeforeUnmount(() => {
             <div>
               <strong>录音层</strong>
               <small>{{
-                model.tracks.recordingClips?.length
-                  ? `共 ${model.tracks.recordingClips.length} 段录音`
+                recordingTrackClips.length
+                  ? `共 ${recordingTrackClips.length} 段录音`
                   : model.tracks.recording
                     ? fileName(model.tracks.recording)
                     : '未配置时不生成'
@@ -4346,7 +4446,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="track-actions">
               <button
-                v-if="model.tracks.recording || model.tracks.recordingClips?.length"
+                v-if="model.tracks.recording || recordingTrackClips.length"
                 class="plain-icon danger-hover"
                 type="button"
                 title="移除录音"
@@ -5024,7 +5124,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="sequence-track-lane">
                   <button
-                    v-for="(clip, index) in model.tracks.recordingClips || []"
+                    v-for="(clip, index) in recordingTrackClips"
                     :key="`recording-segment-${index}`"
                     class="sequence-track-clip is-recording"
                     :style="sequenceRecordingClipStyle(clip)"
@@ -5035,7 +5135,7 @@ onBeforeUnmount(() => {
                     {{ index + 1 }} · {{ fileName(clip.filepath) }}
                   </button>
                   <div
-                    v-if="!model.tracks.recordingClips?.length"
+                    v-if="!recordingTrackClips.length"
                     class="sequence-track-clip is-recording is-full"
                     :class="{ 'is-empty': !model.tracks.recording }"
                   >
@@ -5220,15 +5320,6 @@ onBeforeUnmount(() => {
                   纯音频
                 </label>
                 <button
-                  v-if="index < selectedSpecialSubSegments.length - 1"
-                  type="button"
-                  class="special-subsegment-split"
-                  title="在中间切分"
-                  @click="splitSpecialSubSegment(index)"
-                >
-                  切分
-                </button>
-                <button
                   type="button"
                   class="special-subsegment-delete"
                   title="删除分段"
@@ -5257,9 +5348,6 @@ onBeforeUnmount(() => {
                 添加分割点
               </button>
             </div>
-            <p class="special-segment-hint">
-              默认不生成子分段。点击“添加分段”可选择要分段的音频（第 1 段、第 2 段…）。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
-            </p>
           </section>
 
           <section
@@ -11063,20 +11151,6 @@ button.sequence-track-clip.active {
   color: #5f5f59;
 }
 
-.special-subsegment-split {
-  border: 1px solid #d8d8d3;
-  border-radius: 6px;
-  background: #fff;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.special-subsegment-split:hover {
-  border-color: #b9b9b1;
-  background: #f7f7f4;
-}
-
 .special-split-input {
   display: flex;
   align-items: flex-end;
@@ -11097,12 +11171,6 @@ button.sequence-track-clip.active {
   border: 1px solid #d8d8d3;
   border-radius: 6px;
   padding: 5px 7px;
-  font-size: 12px;
-}
-
-.special-segment-hint {
-  margin: 8px 0 0;
-  color: #8b8b84;
   font-size: 12px;
 }
 

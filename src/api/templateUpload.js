@@ -2,8 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { createTemplateDraft } from './template';
 import { request } from './request';
 
-const CHUNK_SIZE = 20 * 1024 * 1024;
-const UPLOAD_CONCURRENCY = 4;
+const CHUNK_SIZE = 200 * 1024 * 1024;
+// 并发读取 Tauri raw Response 时，ArrayBuffer 可能被后续 invoke 复用/覆盖，
+// 导致校验和与实际上传字节不一致（表现为随机 CRC/分片校验失败）。串行上传规避。
+const UPLOAD_CONCURRENCY = 1;
 const MAX_PART_RETRIES = 3;
 const STATUS_POLL_INTERVAL_MS = 3000;
 const STATUS_POLL_LIMIT = 1200;
@@ -76,12 +78,16 @@ async function uploadFileParts({
         nextIndex += 1;
         try {
           await retryPart(async () => {
-            const bytes = await invoke('read_custom_template_upload_chunk', {
+            const rawBytes = await invoke('read_custom_template_upload_chunk', {
               localTemplateKey,
               fileType: type,
               chunkIndex: index,
               chunkSize: CHUNK_SIZE,
             });
+            // 立刻复制一份，避免 raw IPC buffer 被复用后校验和与上传内容不一致。
+            const bytes = rawBytes instanceof ArrayBuffer
+              ? rawBytes.slice(0)
+              : new Uint8Array(rawBytes).slice().buffer;
             const blob = new Blob([bytes], { type: 'application/octet-stream' });
             if (!blob.size || blob.size > CHUNK_SIZE ||
                 blob.size !== Math.min(CHUNK_SIZE, fileSize - index * CHUNK_SIZE)) {
@@ -92,6 +98,13 @@ async function uploadFileParts({
             form.append('chunkIndex', String(index));
             form.append('totalChunks', String(totalChunks));
             form.append('scene', scene);
+            const checksum = await invoke('custom_template_upload_chunk_sha256', {
+              localTemplateKey,
+              fileType: type,
+              chunkIndex: index,
+              chunkSize: CHUNK_SIZE,
+            });
+            if (checksum) form.append('checksum', checksum);
             form.append('file', blob, `${type}_${index}`);
             responseData(
               await request('/aicut/file/chunk', {
