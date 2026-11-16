@@ -9,6 +9,9 @@ const UPLOAD_CONCURRENCY = 1;
 const MAX_PART_RETRIES = 3;
 const STATUS_POLL_INTERVAL_MS = 3000;
 const STATUS_POLL_LIMIT = 1200;
+// 分片上传/合并/提交的超时：24 小时（86,400,000ms）。
+// 大素材包（20GB 级别）在 1MB/s 的客户网络下需要 5~6 小时，预留整天避免误判超时。
+const LONG_UPLOAD_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 function responseData(response, action) {
   if (!response || Number(response.code) !== 0) {
@@ -110,7 +113,7 @@ async function uploadFileParts({
               await request('/aicut/file/chunk', {
                 data: form,
                 headers: { 'Content-Type': 'multipart/form-data' },
-                timeout: 120000,
+                timeout: LONG_UPLOAD_TIMEOUT_MS,
               }),
               `${type} 分片上传`,
             );
@@ -203,7 +206,7 @@ async function uploadOneFile({
     await request('/aicut/file/chunk/merge', {
       data: form,
       headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 120000,
+      timeout: LONG_UPLOAD_TIMEOUT_MS,
     }),
     `${fileName} 合并`,
   );
@@ -274,7 +277,7 @@ export async function submitLocalTemplate(template, onUpdate) {
         scene: 'edit',
         templateId: String(backendTemplateId),
         uploadIds: uploadedUploadIds.join(','),
-      }), { timeout: 120000 }),
+      }), { timeout: LONG_UPLOAD_TIMEOUT_MS }),
       '提交模板文件',
     );
   }
