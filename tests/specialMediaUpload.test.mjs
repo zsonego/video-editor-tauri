@@ -39,7 +39,13 @@ const parsers = runInNewContext(`
 
 const selectedFileSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const returnedUrl = 'https://bos.example.test/download.mp4';
-const transcodedPath = '/aicut/output/test-video_1794356895123.mp4';
+const transcodedPath = '/aicut/custom/uploadTmp/test-video_1794356895123.mp4';
+const preparedVideo = {
+  filePath: transcodedPath,
+  fileSha256: selectedFileSha256,
+  sourceFileSha256: 'abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd',
+  cacheHit: false,
+};
 const completedResult = { result: 0, description: 'ok', data: { status: 'completed', task_id: 'video-task', segments: [] } };
 const interviewXml = `<xmeml><template>
   <media-asset id="xml-interview" name="普通分类" />
@@ -50,9 +56,7 @@ const interviewXml = `<xmeml><template>
 </template></xmeml>`;
 function harness({
   picker = async () => '/tmp/test-video.mp4',
-  transcode = async () => transcodedPath,
-  hash = async () => selectedFileSha256,
-  remove = async () => {},
+  transcode = async () => ({ ...preparedVideo }),
   upload = async () => ({}),
   download = async () => ({ code: 0, data: { url: returnedUrl } }),
   submit = async () => ({ code: 0, data: { taskId: 'video-task' } }),
@@ -70,8 +74,6 @@ function harness({
   const downloadPaths = [];
   const transcodePaths = [];
   const transcodeRequests = [];
-  const removedPaths = [];
-  const hashPaths = [];
   const uploadPaths = [];
   const logs = [];
   const submissions = [];
@@ -99,14 +101,6 @@ function harness({
         transcodePaths.push(args.inputPath);
         transcodeRequests.push({ ...args });
         return transcode(args.inputPath, args);
-      }
-      if (command === 'get_bos_upload_file_sha256') {
-        hashPaths.push(args.filePath);
-        return hash(args.filePath);
-      }
-      if (command === 'delete_special_interview_transcode_video') {
-        removedPaths.push(args.filePath);
-        return remove(args.filePath);
       }
       throw new Error(`unexpected native command: ${command}`);
     },
@@ -156,7 +150,7 @@ function harness({
     ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, materialImportRunning, materialProcessingBusy, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport, blockWhileMaterialImporting });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, removedPaths, hashPaths, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -264,7 +258,7 @@ test('the import button shows conversion status only while composer transcodes t
   assert.match(converting, /转换中\.\.\./);
   assert.match(converting, /start-editing-spinner/);
 
-  finish(transcodedPath);
+  finish({ ...preparedVideo });
   await task;
   assert.equal(bindings.isSpecialMediaAssetTranscoding(segment), false);
   assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
@@ -283,7 +277,7 @@ test('portrait templates swap interview transcode width and height', async () =>
   assert.deepEqual(bindings.errors, []);
 });
 
-test('cancelled selection, failed transcoding and failed hashing always restore the button', async () => {
+test('cancelled selection and failed native preparation always restore the button', async () => {
   const cancelled = harness({ picker: async () => '' });
   await cancelled.uploadSpecialMediaAsset(segment);
   assert.equal(cancelled.isSpecialMediaAssetUploading(segment), false);
@@ -297,16 +291,13 @@ test('cancelled selection, failed transcoding and failed hashing always restore 
   assert.equal(transcodeFailed.isSpecialMediaAssetUploading(segment), false);
   assert.equal(transcodeFailed.isSpecialMediaAssetTranscoding(segment), false);
   assert.deepEqual(transcodeFailed.errors, ['transcode failed']);
-  assert.deepEqual(transcodeFailed.hashPaths, []);
-  assert.deepEqual(transcodeFailed.removedPaths, []);
 
-  const failed = harness({ hash: async () => { throw new Error('hash failed'); } });
+  const failed = harness({ transcode: async () => { throw new Error('hash failed'); } });
   await failed.uploadSpecialMediaAsset(segment);
   assert.equal(failed.isSpecialMediaAssetUploading(segment), false);
   assert.deepEqual(failed.errors, ['hash failed']);
   assert.equal(failed.submissions.length, 0);
   assert.equal(failed.logs.length, 0);
-  assert.deepEqual(failed.removedPaths, [], 'a successful transcode is retained when later processing fails');
   assert.doesNotMatch(await buttonHtml(failed), /<button[^>]*\sdisabled(?:[\s>])/);
 });
 
@@ -330,8 +321,6 @@ test('file hash and current project XML produce a video-submit payload without v
   assert.deepEqual(bindings.downloadPaths, []);
   assert.deepEqual(bindings.statusCalls, ['video-task']);
   assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
-  assert.deepEqual(bindings.hashPaths, [transcodedPath]);
-  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
   assert.equal(bindings.appliedResults.length, 1);
   assert.equal(bindings.appliedResults[0][0], completedResult);
   assert.equal(bindings.appliedResults[0][1], 'xml-interview');
@@ -372,7 +361,6 @@ test('code 1 uploads to BOS, resubmits with videoUrl, then starts status polling
   });
   assert.deepEqual(bindings.statusCalls, ['uploaded-video-task']);
   assert.deepEqual(bindings.logs, [[completedResult]]);
-  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
 });
 
 test('code 1 upload failure stops before the second submit and status query', async () => {
@@ -385,26 +373,26 @@ test('code 1 upload failure stops before the second submit and status query', as
   assert.equal(bindings.submissions.length, 1);
   assert.equal(bindings.statusCalls.length, 0);
   assert.deepEqual(bindings.errors, ['upload failed']);
-  assert.deepEqual(bindings.removedPaths, [], 'the converted file is retained after processing failure');
 });
 
-test('successful processing attempts cleanup without turning a cleanup failure into an import failure', async () => {
-  const bindings = harness({
-    remove: async () => { throw new Error('cleanup failed'); },
-  });
+test('successful processing retains the prepared cache file for later imports', async () => {
+  const bindings = harness();
   await bindings.uploadSpecialMediaAsset(segment);
 
-  assert.deepEqual(bindings.removedPaths, [transcodedPath]);
   assert.deepEqual(bindings.errors, []);
   assert.deepEqual(bindings.logs, [[completedResult]]);
 });
 
-test('file SHA-256 is normalized to lowercase and must contain exactly 64 hexadecimal characters', async () => {
-  const uppercase = harness({ hash: async () => selectedFileSha256.toUpperCase() });
+test('prepared file SHA-256 is normalized to lowercase and must contain exactly 64 hexadecimal characters', async () => {
+  const uppercase = harness({
+    transcode: async () => ({ ...preparedVideo, fileSha256: selectedFileSha256.toUpperCase() }),
+  });
   await uppercase.uploadSpecialMediaAsset(segment);
   assert.equal(uppercase.submissions[0].fileSha256, selectedFileSha256);
 
-  const invalid = harness({ hash: async () => 'not-a-sha256' });
+  const invalid = harness({
+    transcode: async () => ({ ...preparedVideo, fileSha256: 'not-a-sha256' }),
+  });
   await invalid.uploadSpecialMediaAsset(segment);
   assert.deepEqual(invalid.errors, ['上传视频的 SHA-256 计算结果无效']);
   assert.equal(invalid.submissions.length, 0);
@@ -468,21 +456,20 @@ for (const [name, options, message] of [
     if (name !== 'failed task') assert.equal(bindings.statusCalls.length, 0);
     if (name !== 'missing template segments') {
       assert.deepEqual(bindings.transcodePaths, ['/tmp/test-video.mp4']);
-      assert.deepEqual(bindings.removedPaths, []);
     }
   });
 }
 
-test('switching projects while hashing does not submit a cache query to either project', async () => {
+test('switching projects while preparing the cached transcode does not submit to either project', async () => {
   let finish;
   let started;
   const entered = new Promise((resolve) => { started = resolve; });
   const pending = new Promise((resolve) => { finish = resolve; });
-  const bindings = harness({ hash: () => { started(); return pending; } });
+  const bindings = harness({ transcode: () => { started(); return pending; } });
   const task = bindings.uploadSpecialMediaAsset(segment);
   await entered;
   bindings.activeBackendProjectId.value = 'another-project';
-  finish(selectedFileSha256);
+  finish({ ...preparedVideo });
   await task;
   assert.equal(bindings.submissions.length, 0);
   assert.equal(bindings.logs.length, 0);
@@ -510,7 +497,7 @@ test('leaving the page cancels polling and ignores a late completed response', a
 test('an older cancelled operation cannot clear the loading flag of a newer operation', async () => {
   const finishes = [];
   const entered = [];
-  const bindings = harness({ hash: () => new Promise((resolve) => { finishes.push(resolve); entered.shift()?.(); }) });
+  const bindings = harness({ transcode: () => new Promise((resolve) => { finishes.push(resolve); entered.shift()?.(); }) });
   const firstReady = new Promise((resolve) => entered.push(resolve));
   const first = bindings.uploadSpecialMediaAsset(segment);
   await firstReady;
@@ -518,10 +505,10 @@ test('an older cancelled operation cannot clear the loading flag of a newer oper
   const secondReady = new Promise((resolve) => entered.push(resolve));
   const second = bindings.uploadSpecialMediaAsset(segment);
   await secondReady;
-  finishes[0](selectedFileSha256);
+  finishes[0]({ ...preparedVideo });
   await first;
   assert.equal(bindings.isSpecialMediaAssetUploading(segment), true);
-  finishes[1](selectedFileSha256);
+  finishes[1]({ ...preparedVideo });
   await second;
   assert.equal(bindings.isSpecialMediaAssetUploading(segment), false);
   assert.deepEqual(bindings.logs, [[completedResult]]);

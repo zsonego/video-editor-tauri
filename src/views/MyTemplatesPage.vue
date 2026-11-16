@@ -5,7 +5,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import logoImage from '../assets/logo.png';
 import AccountCenterMenu from '../components/AccountCenterMenu.vue';
 import AppIcon from '../components/AppIcon.vue';
-import { IS_CUSTOM_DEPLOY } from '../config/deployTarget';
+import { IS_CUSTOM_DEPLOY, resolveDeployTitle } from '../config/deployTarget';
 import { submitLocalTemplate } from '../api/templateUpload';
 import { queryMyTemplates } from '../api/template';
 import { systemMessage } from '../utils/message';
@@ -205,7 +205,7 @@ function closeUploadDialog() {
 }
 
 onMounted(() => {
-  document.title = '我的模板 · 艾咔';
+  document.title = resolveDeployTitle('我的模板 · 艾咔');
   void loadTemplates();
 });
 </script>

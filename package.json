@@ -15,8 +15,8 @@
     "prebuild:dmg": "npm run build:dylibs",
     "build:dmg": "node scripts/tauri-with-brand.mjs build --config src-tauri/tauri.dmg.conf.json --target aarch64-apple-darwin --bundles dmg",
     "prebuild:mas:app": "npm run build:dylibs",
-    "build:win": "tauri build --config src-tauri/tauri.windows.conf.json --bundles nsis",
-    "build:win:local": "tauri build --config src-tauri/tauri.windows.conf.json --config src-tauri/tauri.local.conf.json --bundles nsis",
+    "build:win": "node scripts/tauri-with-brand.mjs build --config src-tauri/tauri.windows.conf.json --bundles nsis",
+    "build:win:local": "node scripts/tauri-with-brand.mjs build --config src-tauri/tauri.windows.conf.json --config src-tauri/tauri.local.conf.json --bundles nsis",
     "build:mas:app": "node scripts/tauri-with-brand.mjs build --config src-tauri/tauri.appstore.conf.json --target aarch64-apple-darwin --bundles app",
     "build:mas:pkg": "npm run build:mas:app && node scripts/package-mas-pkg.mjs"
   },

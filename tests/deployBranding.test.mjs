@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import {
   createTauriInvocation, projectRoot, resolveDeploymentBrand,
@@ -17,7 +17,9 @@ after(() => {
 function fixture(files = {}) {
   const rootDir = mkdtempSync(join(tmpdir(), 'aicut-brand-test-'));
   for (const [name, content] of Object.entries(files)) {
-    writeFileSync(join(rootDir, name), content);
+    const path = join(rootDir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
   }
   return { rootDir, cleanup: () => rmSync(rootDir, { recursive: true, force: true }) };
 }
@@ -114,11 +116,42 @@ test('the final config is inserted before forwarded app arguments, and debug bui
   } finally { files.cleanup(); }
 });
 
-test('Windows/Linux installer identity and icon/info commands are untouched', () => {
-  for (const platform of ['win32', 'linux']) {
-    const args = ['build', '--config', 'src-tauri/tauri.windows.conf.json'];
-    assert.deepEqual(createTauriInvocation(args, { platform }), { args, envOverrides: {} });
-  }
+test('Windows uses the same product name as macOS and clears the native title for custom deployments', () => {
+  const baseWindow = {
+    title: '艾咔', hiddenTitle: true, width: 1280, height: 850, center: true,
+  };
+  const files = fixture({
+    '.env.development': 'VITE_DEPLOY_TARGET=custom\n',
+    '.env.production': 'VITE_DEPLOY_TARGET=custom\n',
+    'src-tauri/tauri.conf.json': JSON.stringify({
+      productName: '艾咔', app: { windows: [baseWindow] },
+    }),
+  });
+  try {
+    for (const command of ['dev', 'build', 'bundle']) {
+      const invocation = createTauriInvocation([command], {
+        platform: 'win32', rootDir: files.rootDir, env: {},
+      });
+      assert.deepEqual(configOf(invocation), {
+        productName: '视频编辑系统',
+        app: { windows: [{ ...baseWindow, title: '' }] },
+      });
+      assert.deepEqual(invocation.envOverrides, { VITE_DEPLOY_TARGET: 'custom' });
+    }
+
+    const aicut = createTauriInvocation(['build'], {
+      platform: 'win32',
+      rootDir: files.rootDir,
+      env: { VITE_DEPLOY_TARGET: 'aicut' },
+    });
+    assert.equal(configOf(aicut).productName, '艾咔');
+    assert.equal(configOf(aicut).app.windows[0].title, '艾咔');
+  } finally { files.cleanup(); }
+});
+
+test('Linux and icon/info commands remain untouched', () => {
+  const args = ['build', '--config', 'src-tauri/tauri.windows.conf.json'];
+  assert.deepEqual(createTauriInvocation(args, { platform: 'linux' }), { args, envOverrides: {} });
   for (const args of [[], ['icon', './app-icon.png'], ['info'], ['--version'], ['--help']]) {
     assert.deepEqual(createTauriInvocation(args, { platform: 'darwin' }), { args, envOverrides: {} });
   }
@@ -129,13 +162,20 @@ test('explicit target triples take precedence over the host without reading forw
   try {
     const options = { platform: 'darwin', rootDir: files.rootDir, env: {} };
     for (const args of [
-      ['build', '--target', 'x86_64-pc-windows-msvc'],
       ['build', '--target=aarch64-unknown-linux-gnu'],
-      ['build', '-tx86_64-pc-windows-msvc'],
-      ['build', '-t=x86_64-pc-windows-msvc'],
       ['dev', '-t', 'aarch64-apple-ios'],
     ]) {
       assert.deepEqual(createTauriInvocation(args, options), { args, envOverrides: {} });
+    }
+    for (const args of [
+      ['build', '--target', 'x86_64-pc-windows-msvc'],
+      ['build', '-tx86_64-pc-windows-msvc'],
+      ['build', '-t=x86_64-pc-windows-msvc'],
+    ]) {
+      const invocation = createTauriInvocation(args, options);
+      assert.equal(configOf(invocation).productName, '视频编辑系统');
+      assert.equal(configOf(invocation).app.windows[0].title, '');
+      assert.deepEqual(invocation.envOverrides, { VITE_DEPLOY_TARGET: 'custom' });
     }
     assert.equal(configOf(createTauriInvocation([
       'build', '--target=aarch64-apple-darwin',
@@ -145,9 +185,11 @@ test('explicit target triples take precedence over the host without reading forw
   } finally { files.cleanup(); }
 });
 
-test('macOS npm entrypoints use the shared branding wrapper and MAS packaging resolves the same production name', () => {
+test('desktop npm entrypoints use the shared branding wrapper and MAS packaging resolves the same production name', () => {
   const pkg = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8'));
-  for (const command of ['tauri', 'start', 'start:local', 'build:dmg', 'build:mas:app']) {
+  for (const command of [
+    'tauri', 'start', 'start:local', 'build:dmg', 'build:mas:app', 'build:win', 'build:win:local',
+  ]) {
     assert.match(pkg.scripts[command], /^node scripts\/tauri-with-brand\.mjs(?: |$)/);
   }
   assert.match(pkg.scripts['build:mas:pkg'], /npm run build:mas:app/);
