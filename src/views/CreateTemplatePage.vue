@@ -5320,15 +5320,6 @@ onBeforeUnmount(() => {
                   纯音频
                 </label>
                 <button
-                  v-if="index < selectedSpecialSubSegments.length - 1"
-                  type="button"
-                  class="special-subsegment-split"
-                  title="在中间切分"
-                  @click="splitSpecialSubSegment(index)"
-                >
-                  切分
-                </button>
-                <button
                   type="button"
                   class="special-subsegment-delete"
                   title="删除分段"
@@ -5357,9 +5348,6 @@ onBeforeUnmount(() => {
                 添加分割点
               </button>
             </div>
-            <p class="special-segment-hint">
-              默认不生成子分段。点击“添加分段”可选择要分段的音频（第 1 段、第 2 段…）。分割只写入 XML 的 segments/subSegments，不会真正裁剪音视频文件。
-            </p>
           </section>
 
           <section
@@ -11163,20 +11151,6 @@ button.sequence-track-clip.active {
   color: #5f5f59;
 }
 
-.special-subsegment-split {
-  border: 1px solid #d8d8d3;
-  border-radius: 6px;
-  background: #fff;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.special-subsegment-split:hover {
-  border-color: #b9b9b1;
-  background: #f7f7f4;
-}
-
 .special-split-input {
   display: flex;
   align-items: flex-end;
@@ -11197,12 +11171,6 @@ button.sequence-track-clip.active {
   border: 1px solid #d8d8d3;
   border-radius: 6px;
   padding: 5px 7px;
-  font-size: 12px;
-}
-
-.special-segment-hint {
-  margin: 8px 0 0;
-  color: #8b8b84;
   font-size: 12px;
 }
 
