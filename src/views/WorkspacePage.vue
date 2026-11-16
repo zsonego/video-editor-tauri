@@ -2613,6 +2613,7 @@ async function prepareCurrentProjectMedia({ progressId = '', onProgress } = {}) 
       throw new Error('工程音视频准备完成，但未返回工程 XML');
     }
     if (projectDir !== activeProjectDir.value) throw new Error('当前工程已切换，请重新操作');
+    syncDownloadedInterviewAssetIds(xml, projectDir);
     applyActiveProjectTemplateXml(xml);
     await refreshInterviewVideoAssets(xml, projectDir);
     return {
@@ -3998,6 +3999,51 @@ async function refreshInterviewVideoAssets(projectXml, projectDir) {
   }
 }
 
+function syncDownloadedInterviewAssetIds(projectXml, projectDir) {
+  if (!projectXml || !projectDir || !activeTemplateLocalInfo.value) return;
+  const normalizePath = (value) => String(value || '')
+    .trim()
+    .replaceAll('\\', '/')
+    .replace(/\/+$/g, '')
+    .toLowerCase();
+  const mediaPrefix = `${normalizePath(projectDir)}/media/`;
+  if (mediaPrefix === '/media/') return;
+
+  const xml = new DOMParser().parseFromString(projectXml, 'text/xml');
+  if (xml.querySelector('parsererror')) return;
+  const downloadedAssetIds = [];
+  Array.from(xml.getElementsByTagName('media-asset'))
+    .filter((node) => String(node.getAttribute('special') || '').toLowerCase() === 'true')
+    .forEach((node) => {
+      Array.from(node.children)
+        .filter((child) => child.tagName.toLowerCase() === 'default-asset')
+        .flatMap((defaultAsset) => Array.from(defaultAsset.children))
+        .filter((asset) => asset.tagName.toLowerCase() === 'asset')
+        .forEach((asset) => {
+          const assetId = String(asset.getAttribute('id') || '').trim();
+          const filepath = normalizePath(asset.getAttribute('filepath'));
+          const relativePath = filepath.startsWith(mediaPrefix)
+            ? filepath.slice(mediaPrefix.length)
+            : '';
+          if (assetId && relativePath && !relativePath.includes('/')) {
+            downloadedAssetIds.push(assetId);
+          }
+        });
+    });
+  if (downloadedAssetIds.length === 0) return;
+
+  const existingAssetIds = new Set(
+    activeTemplateLocalInfo.value.existingAssetIds || [],
+  );
+  const previousSize = existingAssetIds.size;
+  downloadedAssetIds.forEach((assetId) => existingAssetIds.add(assetId));
+  if (existingAssetIds.size === previousSize) return;
+  activeTemplateLocalInfo.value = {
+    ...activeTemplateLocalInfo.value,
+    existingAssetIds: [...existingAssetIds],
+  };
+}
+
 function clearProjectEditingState() {
   cancelSpecialMediaAssetProcessing();
   resetNarrationScenePlan();
@@ -5144,6 +5190,7 @@ async function queueInterviewMediaWrite(projectDir, assertCurrent, write) {
     assertCurrent();
     stopNarrationAudioPreview();
     stopNarrationTrackPlayback();
+    syncDownloadedInterviewAssetIds(projectXml, projectDir);
     applyActiveProjectTemplateXml(projectXml);
     hydrateProjectAudioVolumes();
     await refreshInterviewVideoAssets(projectXml, projectDir);

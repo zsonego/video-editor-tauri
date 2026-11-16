@@ -139,6 +139,7 @@ function harness({
       refreshes.push([projectXml, projectDir]);
       await refresh(projectXml, projectDir);
     },
+    syncDownloadedInterviewAssetIds: () => {},
     console: { log: (...args) => logs.push(args), error: (...args) => consoleErrors.push(args) },
     systemMessage: { error: (message) => errors.push(message), info: (message) => infos.push(message) },
   };

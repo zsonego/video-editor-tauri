@@ -234,12 +234,22 @@ test('segment volume control updates the shared UI value and queues one segment 
   assert.equal(patches.length, 1);
 });
 
-function workspace({ content = xml, invoke = async () => filledXml, flush = async () => {} } = {}) {
+function workspace({
+  content = xml,
+  invoke = async () => filledXml,
+  flush = async () => {},
+  existingAssetIds,
+} = {}) {
   const state = reactive({ 'test-0-普通': { videos: [{ id: 'normal-video', source: 'normal-source' }], imported: false } });
   const ordinary = state['test-0-普通'].videos[0];
   const writes = [];
   const errors = [];
-  const activeTemplateLocalInfo = ref({ xmlContent: content });
+  const activeTemplateLocalInfo = ref({
+    xmlContent: content,
+    ...(Array.isArray(existingAssetIds) ? { existingAssetIds } : {}),
+    cacheMode: 'assets-online',
+    templateBucket: 'aicutx',
+  });
   const activeTemplateSegments = ref([]);
   const activeProjectDir = ref('/project/666');
   const activeBackendProjectId = ref('666');
@@ -274,7 +284,12 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
       writes.push({ command, args });
       return invoke(command, args, (payload) => mediaProgressListener?.({ payload }));
     },
-    applyActiveProjectTemplateXml: (value) => { activeTemplateLocalInfo.value = { xmlContent: value }; },
+    applyActiveProjectTemplateXml: (value) => {
+      activeTemplateLocalInfo.value = {
+        ...activeTemplateLocalInfo.value,
+        xmlContent: value,
+      };
+    },
     hydrateProjectAudioVolumes() {},
     stopNarrationAudioPreview() {},
     stopNarrationTrackPlayback() {},
@@ -282,6 +297,9 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
     isProjectImportedVideo: () => false,
     formatMaterialDurationRange: () => '--',
     findTemplateAreaDurationSeconds: () => 15.2,
+    getTemplateExplicitOffsetSeconds: () => null,
+    getVideoMetadata: async () => ({ durationSeconds: 30, duration: '00:30' }),
+    VIDEO_SOURCE_EXTENSION_PATTERN: /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i,
     formatTimelineTick: (value) => String(value),
     resolveTemplateAssetPath: (path) => path,
     convertFileSrc: (path) => `asset://${path}`,
@@ -294,6 +312,7 @@ function workspace({ content = xml, invoke = async () => filledXml, flush = asyn
   };
   const functions = [
     'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
+    'syncDownloadedInterviewAssetIds',
     'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'applyInterviewVideoResult',
     'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
     'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
@@ -372,7 +391,7 @@ test('reopening a filled interview project restores its audio and video without 
 });
 
 test('the existing download action localizes an interview video in this project, never the template bucket', async () => {
-  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  const h = workspace({ content: filledXml, existingAssetIds: [], invoke: async () => localXml });
   await h.initializeDefaultTemplateAssets();
   h.selectedVideoKey.value = 'interview-v1';
   h.selectedVideoSource.value = response.data.segments[0].sub_segments[1].media_url;
@@ -385,15 +404,31 @@ test('the existing download action localizes an interview video in this project,
   assert.equal(h.selectedVideoSource.value, 'asset:///project/666/media/v1.mp4');
   assert.equal(h.selectedVideoOnlineOnly.value, false);
   assert.equal(h.selectedVideoDownloadLoading.value, false);
+  assert.deepEqual(
+    [...h.activeTemplateLocalInfo.value.existingAssetIds].sort(),
+    ['v1', 'v2'],
+  );
 });
 
 test('preview/export media preparation waits for downloads and refreshes online audio and video paths together', async () => {
-  const h = workspace({ content: filledXml, invoke: async () => localXml });
+  const h = workspace({
+    content: filledXml,
+    existingAssetIds: [],
+    invoke: async () => ({ xml: localXml, downloadedCount: 4 }),
+  });
   await h.initializeDefaultTemplateAssets();
+  assert.equal(h.importSegments.value[1].videos[0].onlineOnly, true);
   await h.prepareCurrentProjectMedia();
   assert.equal(h.writes[0].command, 'prepare_project_audio');
   assert.equal(h.importSegments.value[1].videos[0].localPath, '/project/666/media/v1.mp4');
+  assert.equal(h.importSegments.value[1].videos[0].source, 'asset:///project/666/media/v1.mp4');
+  assert.equal(h.importSegments.value[1].videos[0].onlineOnly, false);
+  assert.equal(h.importSegments.value[1].videos[0].remoteObjectPath, '');
   assert.equal(h.narrationTimelineClips.value[0].options[0].audioUrl, '/project/666/media/a1.wav');
+  assert.deepEqual(
+    [...h.activeTemplateLocalInfo.value.existingAssetIds].sort(),
+    ['v1', 'v2'],
+  );
 });
 
 test('media preparation filters progress by operation and reports whether downloads consumed the 5% phase', async () => {
