@@ -950,7 +950,6 @@ function loadSource(source) {
 
   const revision = sourceRevision;
   const video = document.createElement('video');
-  video.src = source;
   video.preload = 'auto';
   video.playsInline = true;
   video.crossOrigin = 'anonymous';
@@ -961,7 +960,9 @@ function loadSource(source) {
   video.addEventListener('ended', onVideoPause);
   video.addEventListener('timeupdate', emitTimeUpdate);
   video.addEventListener('error', onVideoError);
-  video.load();
+  // Setting src starts media resource selection immediately. Configure CORS and
+  // listeners first so packaged WebViews do not start an initial no-CORS load.
+  video.src = source;
 }
 
 function setNumericTransform(key, event) {

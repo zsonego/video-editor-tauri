@@ -8831,14 +8831,29 @@ async function handleTransformerSourceRefreshRequest() {
   await refreshSelectedOnlineAssetSource({ autoplay: true });
 }
 
-function handleTransformerError(message) {
+async function handleTransformerError(message) {
+  const selectedVideo = findTemplateVideoByKey(selectedVideoKey.value);
   if (
     selectedVideoOnlineOnly.value &&
-    !findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview &&
+    selectedVideo?.generatedInterview
+  ) {
+    const videoKey = selectedVideo.id || selectedVideo.name;
+    // Packaged WebViews can reject an otherwise valid BOS media response. Retry
+    // once through the native downloader, which persists the local project path
+    // and causes the selected source to reload from the project media directory.
+    if (!onlineAssetErrorRetries.has(videoKey)) {
+      onlineAssetErrorRetries.add(videoKey);
+      await downloadSelectedOnlineVideo();
+    }
+    return;
+  }
+  if (
+    selectedVideoOnlineOnly.value &&
+    !selectedVideo?.generatedInterview &&
     !onlineAssetErrorRetries.has(selectedVideoKey.value)
   ) {
     onlineAssetErrorRetries.add(selectedVideoKey.value);
-    void refreshSelectedOnlineAssetSource();
+    await refreshSelectedOnlineAssetSource();
     return;
   }
   systemMessage.error(message);
@@ -9173,6 +9188,7 @@ async function downloadSelectedOnlineVideo() {
           throw error;
         }
       }, () => invoke('download_project_interview_video', { projectDir, assetId: video.assetId }));
+      onlineAssetErrorRetries.delete(video.id || video.name);
     } catch (error) {
       if (error?.name !== 'AbortError' && projectDir === activeProjectDir.value) {
         systemMessage.error(error?.message || '采访视频下载失败，请重试');
