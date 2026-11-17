@@ -246,6 +246,7 @@ function workspace({
   invoke = async () => filledXml,
   flush = async () => {},
   existingAssetIds,
+  videoDurationSeconds = 30,
 } = {}) {
   const state = reactive({ 'test-0-普通': { videos: [{ id: 'normal-video', source: 'normal-source' }], imported: false } });
   const ordinary = state['test-0-普通'].videos[0];
@@ -258,6 +259,7 @@ function workspace({
     templateBucket: 'aicutx',
   });
   const activeTemplateSegments = ref([]);
+  const activeProjectFileXmlContent = ref('<project />');
   const activeProjectDir = ref('/project/666');
   const activeBackendProjectId = ref('666');
   const selectedVideoKey = ref('');
@@ -268,6 +270,7 @@ function workspace({
   const interviewAvatarStore = createInterviewAvatarStore({ storage: { getItem: () => null, setItem() {} } });
   const context = {
     DOMParser, computed, activeProjectDir, activeBackendProjectId, activeTemplateLocalInfo, activeTemplateSegments,
+    activeProjectFileXmlContent,
     activeTemplateName: ref('test'), visibleSegments: computed(() => activeTemplateSegments.value),
     selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading,
     selectedStyleName: ref('采访'), segmentImportState: state,
@@ -305,7 +308,12 @@ function workspace({
     formatMaterialDurationRange: () => '--',
     findTemplateAreaDurationSeconds: () => 15.2,
     getTemplateExplicitOffsetSeconds: () => null,
-    getVideoMetadata: async () => ({ durationSeconds: 30, duration: '00:30' }),
+    getVideoMetadata: async () => ({
+      durationSeconds: videoDurationSeconds,
+      duration: '00:30',
+    }),
+    resolveInterviewMediaProxySource: async (value) => `proxy:${value}`,
+    refreshInvalidDurationVideoState() {},
     VIDEO_SOURCE_EXTENSION_PATTERN: /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i,
     formatTimelineTick: (value) => String(value),
     resolveTemplateAssetPath: (path) => path,
@@ -320,7 +328,8 @@ function workspace({
   const functions = [
     'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
     'syncDownloadedInterviewAssetIds',
-    'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'applyInterviewVideoResult',
+    'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'attachInterviewVideoDurations',
+    'applyInterviewVideoResult',
     'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
     'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
     'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue',
@@ -333,7 +342,8 @@ function workspace({
     ({ initializeDefaultTemplateAssets, applyInterviewVideoResult, downloadSelectedOnlineVideo,
       prepareCurrentProjectMedia, queueInterviewMediaWrite, narrationTimelineClips, importSegments, findTemplateVideoByKey });
   `, context);
-  return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectDir, interviewAvatarStore,
+  return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectFileXmlContent,
+    activeProjectDir, interviewAvatarStore,
     interviewAvatarControllers: context.interviewAvatarControllers,
     selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading };
 }
@@ -347,6 +357,13 @@ test('completed results save to the captured project and immediately expose inte
   assert.equal(h.writes[0].command, 'update_project_interview_media');
   assert.equal(h.writes[0].args.projectDir, '/project/666');
   assert.equal(h.writes[0].args.patch.updates.length, 4);
+  assert.deepEqual(
+    Array.from(
+      h.writes[0].args.patch.updates.filter((update) => !update.voiceOnly),
+      (update) => update.durationMs,
+    ),
+    [30000, 30000],
+  );
   assert.equal(h.importSegments.value[0].videos[0], h.ordinary);
   const videos = h.importSegments.value[1].videos;
   assert.equal(videos.length, 2);
@@ -356,6 +373,23 @@ test('completed results save to the captured project and immediately expose inte
   assert.equal(videos[0].remoteObjectPath, '');
   assert.equal(videos[0].generatedInterview, true);
   assert.equal(h.narrationTimelineClips.value.length, 4);
+});
+
+test('interview result sends strict final media duration and refreshes projectFile XML', async () => {
+  const updatedProjectFile = '<project><area asset-id="v1" offset="0" /></project>';
+  const h = workspace({
+    videoDurationSeconds: 1.9999,
+    invoke: async () => ({
+      projectXml: filledXml,
+      projectFileXml: updatedProjectFile,
+    }),
+  });
+  await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
+  const videoUpdates = h.writes[0].args.patch.updates.filter(
+    (update) => !update.voiceOnly,
+  );
+  assert.deepEqual(Array.from(videoUpdates, (update) => update.durationMs), [1999, 1999]);
+  assert.equal(h.activeProjectFileXmlContent.value, updatedProjectFile);
 });
 
 test('template placeholder interview videos are visible before one-click import and all switch after completion', async () => {
@@ -515,6 +549,22 @@ test('online interview assets use the existing locked attribute panel', () => {
   assert.equal(locked.value, true);
   online.value = false;
   assert.equal(locked.value, false);
+});
+
+test('online generated interviews keep properties locked but allow duration offset dragging', () => {
+  const online = ref(true);
+  const interview = ref(true);
+  const locked = runInNewContext(bindingCode('selectedVideoOffsetLocked'), {
+    computed,
+    activeProjectReadOnly: ref(false),
+    materialImportRunning: ref(false),
+    materialResetting: ref(false),
+    selectedVideoOnlineOnly: online,
+    selectedVideoIsInterview: interview,
+  });
+  assert.equal(locked.value, false);
+  interview.value = false;
+  assert.equal(locked.value, true);
 });
 
 test('leaving during result persistence cannot apply XML or videos to a different project', async () => {

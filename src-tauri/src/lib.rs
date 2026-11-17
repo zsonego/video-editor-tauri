@@ -95,9 +95,23 @@ fn update_project_output_settings(
 fn update_project_interview_media(
     project_dir: String,
     patch: project_audio::InterviewMediaPatch,
-) -> Result<String, String> {
+) -> Result<ProjectInterviewMediaUpdate, String> {
     let (_, root) = ensure_aicut_dirs()?;
-    project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)
+    let project_xml =
+        project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)?;
+    let project_file_xml = fs::read_to_string(Path::new(&project_dir).join("projectFile.xml"))
+        .map_err(|error| format!("读取工程素材偏移失败: {error}"))?;
+    Ok(ProjectInterviewMediaUpdate {
+        project_xml,
+        project_file_xml,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectInterviewMediaUpdate {
+    project_xml: String,
+    project_file_xml: String,
 }
 
 #[tauri::command]
@@ -8235,7 +8249,7 @@ fn update_project_asset_offset(
     asset_id: String,
     offset_ms: u64,
     area_offsets: Option<Vec<ProjectAreaOffsetUpdate>>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let _template_guard = project_audio::TEMPLATE_LOCK.lock().map_err(|error| error.to_string())?;
     if asset_id.trim().is_empty() {
         return Err("assetId 不能为空".to_string());
@@ -8260,9 +8274,10 @@ fn update_project_asset_offset(
             update_project_clip_offsets(&project_file_xml, &asset_id, offset_ms)?
         };
 
-    fs::write(&project_file_path, updated_project_file_xml).map_err(|error| error.to_string())?;
+    fs::write(&project_file_path, &updated_project_file_xml)
+        .map_err(|error| error.to_string())?;
 
-    Ok(())
+    Ok(updated_project_file_xml)
 }
 
 #[tauri::command]

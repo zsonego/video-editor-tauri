@@ -1681,6 +1681,13 @@ const selectedVideoPropertiesLocked = computed(
     Boolean(selectedVideoGeneratePath.value),
 );
 const activeProjectReadOnly = computed(() => activeProjectHasPaid.value);
+const selectedVideoOffsetLocked = computed(
+  () =>
+    activeProjectReadOnly.value ||
+    materialImportRunning.value ||
+    materialResetting.value ||
+    (selectedVideoOnlineOnly.value && !selectedVideoIsInterview.value),
+);
 const projectAudioControlsLocked = computed(() =>
   activeProjectReadOnly.value ||
   materialImportRunning.value ||
@@ -3867,12 +3874,14 @@ async function createTemplateAssetVideo(asset, index, { interview = false } = {}
     // 卡片上显示的是片段时长（15.2s），但时间线必须按**原片总时长**来算，
     // 否则入点（例如 44.92s）会被 clamp 成 0，采访片段就只能从 0 秒播放。
     const clipDurationSeconds = findTemplateAreaDurationSeconds(asset.id) || 0;
-    const metadata = source
-      ? await getVideoMetadata(source)
+    const metadataSource = source && isHttpUrl
+      ? await resolveInterviewMediaProxySource(source)
+      : source;
+    const metadata = metadataSource
+      ? await getVideoMetadata(metadataSource)
       : { durationSeconds: 0, duration: '--' };
-    // 在线素材（assets-online）此时拿不到真实时长，metadata 为 0；
-    // 若直接用片段时长，入点会被 clamp 成 0。这里至少保证时间线覆盖到
-    // 入点 + 片段时长，等视频真正加载后再按真实时长使用。
+    // 在线采访素材通过 localhost 原生代理读取 metadata；只有读取失败时才使用
+    // 入点 + 片段时长兜底，避免时间线长度不足而把既有入点 clamp 成 0。
     const templateOffsetSeconds = getTemplateExplicitOffsetSeconds(asset.id);
     const fallbackDurationSeconds =
       templateOffsetSeconds !== null && clipDurationSeconds > 0
@@ -5352,17 +5361,65 @@ async function handleInterviewModeChange(mode) {
   }
 }
 
-async function applyInterviewVideoResult(result, mediaAssetId, submittedXml, projectDir, assertCurrent, sourceTaskId) {
-  const patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
+async function attachInterviewVideoDurations(patch, assertCurrent) {
+  const metadataRequests = new Map();
+  const updates = await Promise.all(
+    patch.updates.map(async (update) => {
+      if (update.voiceOnly) return update;
+      let metadataRequest = metadataRequests.get(update.mediaUrl);
+      if (!metadataRequest) {
+        metadataRequest = resolveInterviewMediaProxySource(update.mediaUrl)
+          .then((source) => getVideoMetadata(source));
+        metadataRequests.set(update.mediaUrl, metadataRequest);
+      }
+      const metadata = await metadataRequest;
+      assertCurrent();
+      // XML 的时长单位是整数毫秒。向下取整可确保哪怕最终视频只短了不足
+      // 1 毫秒，也不会被四舍五入成“刚好够长”。
+      const durationMs = Math.floor(
+        (Number(metadata?.durationSeconds) || 0) * 1000,
+      );
+      if (durationMs <= 0) {
+        throw new Error(
+          `采访第 ${update.segmentIndex + 1} 段视频时长读取失败，请重试`,
+        );
+      }
+      return { ...update, durationMs };
+    }),
+  );
+  return { ...patch, updates };
+}
+
+async function applyInterviewVideoResult(
+  result,
+  mediaAssetId,
+  submittedXml,
+  projectDir,
+  assertCurrent,
+  sourceTaskId,
+) {
+  let patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
+  patch = await attachInterviewVideoDurations(patch, assertCurrent);
   await projectAudioWriter.flush();
   assertCurrent();
-  const projectXml = await invoke('update_project_interview_media', { projectDir, patch });
+  const writeResult = await invoke('update_project_interview_media', {
+    projectDir,
+    patch,
+  });
+  const projectXml = typeof writeResult === 'string'
+    ? writeResult
+    : String(writeResult?.projectXml || '');
+  if (!projectXml) throw new Error('采访视频写入后未返回工程 XML');
+  if (typeof writeResult?.projectFileXml === 'string') {
+    activeProjectFileXmlContent.value = writeResult.projectFileXml;
+  }
   assertCurrent();
   stopNarrationAudioPreview();
   stopNarrationTrackPlayback();
   applyActiveProjectTemplateXml(projectXml);
   hydrateProjectAudioVolumes();
   await refreshInterviewVideoAssets(projectXml, projectDir);
+  refreshInvalidDurationVideoState();
   assertCurrent();
   if (sourceTaskId) interviewAvatarStore.remember(projectDir, mediaAssetId, sourceTaskId, result);
 }
@@ -6925,12 +6982,15 @@ async function initializeVideoDefaultOffset(video) {
   );
   const areaOffsets = getTemplateAreaOffsetPayload(assetId, baseOffsetMs);
 
-  await invoke('update_project_asset_offset', {
+  const projectFileXml = await invoke('update_project_asset_offset', {
     projectDir: activeProjectDir.value,
     assetId,
     offsetMs: baseOffsetMs,
     areaOffsets,
   });
+  if (typeof projectFileXml === 'string') {
+    activeProjectFileXmlContent.value = projectFileXml;
+  }
   videoTimelineStateCache[video.id] = {
     startTime: baseOffsetMs / 1000,
   };
@@ -7128,9 +7188,8 @@ function handleModalVideoLoadedMetadata() {
 
 // 将用户调整后的素材偏移写回工程 XML。
 async function persistSelectedVideoOffset(assetId, offsetMs) {
-  if (selectedVideoPropertiesLocked.value) return;
-  // 采访片段（special 素材）的时间信息不在 clips/area 中，不能走 area 偏移写入，
-  // 否则会报 “projectFile.xml 中未找到对应的 area”；这类素材的时序由 segments 维护。
+  if (selectedVideoOffsetLocked.value) return;
+  // 只有真正关联 clips/area 的视频才有可持久化的源入点；纯音频采访片段继续跳过。
   if (findTemplateAreaMatches(assetId).length === 0) return;
   if (!activeProjectDir.value || !assetId) return;
 
@@ -7142,12 +7201,15 @@ async function persistSelectedVideoOffset(assetId, offsetMs) {
       areaOffsets,
     });
 
-    await invoke('update_project_asset_offset', {
+    const projectFileXml = await invoke('update_project_asset_offset', {
       projectDir: activeProjectDir.value,
       assetId,
       offsetMs,
       areaOffsets,
     });
+    if (typeof projectFileXml === 'string') {
+      activeProjectFileXmlContent.value = projectFileXml;
+    }
   } catch (error) {
     // Tauri 命令失败时返回的是字符串，error.message 为空，直接展示真实原因便于定位
     const message = typeof error === 'string' ? error : (error?.message || '');
@@ -7156,15 +7218,7 @@ async function persistSelectedVideoOffset(assetId, offsetMs) {
 }
 
 function scheduleSelectedVideoOffsetPersist() {
-  if (selectedVideoPropertiesLocked.value) return;
-  // 采访片段没有对应的 area，跳过自动保存，避免导出前 flush 时弹出错误提示
-  if (selectedVideoIsSpecialSegment.value) {
-    if (offsetPersistTimer) {
-      window.clearTimeout(offsetPersistTimer);
-      offsetPersistTimer = null;
-    }
-    return;
-  }
+  if (selectedVideoOffsetLocked.value) return;
   if (offsetPersistTimer) {
     window.clearTimeout(offsetPersistTimer);
   }
@@ -7180,7 +7234,7 @@ function scheduleSelectedVideoOffsetPersist() {
 }
 
 async function flushSelectedVideoOffsetPersist() {
-  if (selectedVideoPropertiesLocked.value) return;
+  if (selectedVideoOffsetLocked.value) return;
   if (offsetPersistTimer) {
     window.clearTimeout(offsetPersistTimer);
     offsetPersistTimer = null;
@@ -7365,12 +7419,7 @@ async function applyCatchWeekTextChange() {
 
 // 拖动选区时限制其始终落在时间线有效范围内。
 function startTimelineDrag(event) {
-  if (
-    materialResetting.value ||
-    activeProjectReadOnly.value ||
-    selectedVideoOnlineOnly.value ||
-    materialImportRunning.value
-  ) {
+  if (selectedVideoOffsetLocked.value) {
     return;
   }
   const track = timelineTrackRef.value;
@@ -11251,18 +11300,9 @@ onBeforeUnmount(() => {
                   <div
                     class="timeline-settings-track"
                     :class="{
-                      'is-disabled':
-                        activeProjectReadOnly ||
-                        selectedVideoOnlineOnly ||
-                        materialResetting ||
-                        materialImportRunning,
+                      'is-disabled': selectedVideoOffsetLocked,
                     }"
-                    :aria-disabled="
-                      activeProjectReadOnly ||
-                      selectedVideoOnlineOnly ||
-                      materialResetting ||
-                      materialImportRunning
-                    "
+                    :aria-disabled="selectedVideoOffsetLocked"
                   >
                     <div class="track-title flex items-center gap-2">
                       {{ selectedStyleName }}
@@ -11318,7 +11358,7 @@ onBeforeUnmount(() => {
                             class="duration-selection bg-electric-blue/20 border-2 border-electric-blue rounded-md flex items-center px-2 shadow-[0_0_15px_rgba(74,142,255,0.25)]"
                             :class="{
                               'is-dragging': timelineDragging,
-                              'opacity-50 cursor-not-allowed': activeProjectReadOnly,
+                              'opacity-50 cursor-not-allowed': selectedVideoOffsetLocked,
                             }"
                             :style="{
                               ...timelineSelectionStyle,

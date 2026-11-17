@@ -102,6 +102,8 @@ struct InterviewMediaUpdate {
     end: u64,
     voice_only: bool,
     media_url: String,
+    #[serde(default)]
+    duration_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -667,6 +669,29 @@ fn special_media_assets(root: &Element) -> Vec<&Element> {
         .collect()
 }
 
+fn collect_asset_areas<'a>(node: &'a Element, asset_id: &str, areas: &mut Vec<&'a Element>) {
+    if node.name == "area" && node.attr("asset-id") == asset_id {
+        areas.push(node);
+    }
+    for child in &node.children {
+        collect_asset_areas(child, asset_id, areas);
+    }
+}
+
+fn interview_asset_area_durations(xml: &str, asset_id: &str) -> Result<Vec<(String, u64)>, String> {
+    let root = parse(xml)?;
+    let mut areas = Vec::new();
+    collect_asset_areas(&root, asset_id, &mut areas);
+    Ok(areas
+        .into_iter()
+        .filter_map(|area| {
+            let duration = area.child("source")?.child("duration")?.inner.clone();
+            let duration = xml[duration].trim().parse::<u64>().ok()?;
+            (duration > 0).then(|| (area.attr("id").to_string(), duration))
+        })
+        .collect())
+}
+
 fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String, String> {
     let root = parse(xml)?;
     let groups: Vec<_> = special_media_assets(&root)
@@ -728,6 +753,9 @@ fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String,
         {
             return Err("采访子片段的 ID、时间或类型已变化，请重新导入".into());
         }
+        if !voice_only && update.duration_ms.unwrap_or(0) == 0 {
+            return Err("采访视频缺少真实时长，请重新导入".into());
+        }
         let url = reqwest::Url::parse(update.media_url.trim()).map_err(|_| "采访媒体地址无效")?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err("采访媒体仅支持 HTTP(S) 地址".into());
@@ -761,7 +789,19 @@ fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String,
             edit_opening_attrs(&xml[segment.range.clone()], &[], &["preview-mode"])?,
         ));
     }
-    Ok(replace_ranges(xml, edits))
+    let mut updated = replace_ranges(xml, edits);
+    for update in patch.updates.iter().filter(|update| !update.voice_only) {
+        if interview_asset_area_durations(&updated, &update.asset_id)?.is_empty() {
+            continue;
+        }
+        let (next, _) = super::adapt_template_asset_speeds(
+            &updated,
+            &update.asset_id,
+            update.duration_ms.unwrap_or(0),
+        )?;
+        updated = next;
+    }
+    Ok(updated)
 }
 
 pub(super) fn save_interview_result(
@@ -773,7 +813,17 @@ pub(super) fn save_interview_result(
     let path = project_template(project_root, project_dir)?;
     let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let updated = patch_interview_xml(&xml, patch)?;
-    save_media_xml(&path, &xml, &updated)?;
+    let video_durations = patch
+        .updates
+        .iter()
+        .filter(|update| !update.voice_only)
+        .filter_map(|update| {
+            update
+                .duration_ms
+                .map(|duration| (update.asset_id.clone(), duration))
+        })
+        .collect::<HashMap<_, _>>();
+    save_media_xml(&path, &xml, &updated, Some(&video_durations))?;
     Ok(updated)
 }
 
@@ -1058,7 +1108,7 @@ pub(super) fn save_interview_avatar(
     let path = project_template(project_root, project_dir)?;
     let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let updated = patch_interview_avatar_xml(&xml, patch)?;
-    save_media_xml(&path, &xml, &updated)?;
+    save_media_xml(&path, &xml, &updated, None)?;
     Ok(updated)
 }
 
@@ -1073,13 +1123,19 @@ pub(super) fn save_interview_mode(
     let path = project_template(project_root, project_dir)?;
     let xml = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let updated = patch_interview_mode_xml(&xml, media_asset_id, segment_index, mode)?;
-    save_media_xml(&path, &xml, &updated)?;
+    save_media_xml(&path, &xml, &updated, None)?;
     Ok(updated)
 }
 
 // The composer also reads projectFile.xml asset overrides. Never regenerate it:
-// only update generated video paths, preserving offsets and edited properties.
-fn save_media_xml(path: &Path, previous: &str, updated: &str) -> Result<(), String> {
+// update generated paths and, for a newly imported interview result, only its area offsets.
+// All unrelated offsets and edited properties remain untouched.
+fn save_media_xml(
+    path: &Path,
+    previous: &str,
+    updated: &str,
+    video_durations: Option<&HashMap<String, u64>>,
+) -> Result<(), String> {
     let dir = path.parent().ok_or("工程目录无效")?;
     let videos = interview_video_assets(updated)?;
     let previous_videos = interview_video_assets(previous)?;
@@ -1105,6 +1161,44 @@ fn save_media_xml(path: &Path, previous: &str, updated: &str) -> Result<(), Stri
         let mut project = original.clone();
         for (asset, filepath) in videos {
             project = super::update_project_asset_filepath(&project, asset.attr("id"), &filepath)?;
+        }
+        if let Some(video_durations) = video_durations {
+            for (asset_id, actual_duration_ms) in video_durations {
+                let area_durations = interview_asset_area_durations(updated, asset_id)?;
+                if area_durations.is_empty() {
+                    continue;
+                }
+                if area_durations
+                    .iter()
+                    .all(|(area_id, _)| !area_id.is_empty())
+                {
+                    let area_offsets = area_durations
+                        .iter()
+                        .map(|(area_id, required_duration_ms)| {
+                            let remaining =
+                                actual_duration_ms.saturating_sub(*required_duration_ms);
+                            super::ProjectAreaOffsetUpdate {
+                                area_id: area_id.clone(),
+                                offset_ms: remaining.saturating_add(1) / 2,
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    project =
+                        super::update_project_clip_area_offsets(&project, asset_id, &area_offsets)?;
+                } else {
+                    let longest_required = area_durations
+                        .iter()
+                        .map(|(_, duration)| *duration)
+                        .max()
+                        .unwrap_or(0);
+                    let remaining = actual_duration_ms.saturating_sub(longest_required);
+                    project = super::update_project_clip_offsets(
+                        &project,
+                        asset_id,
+                        remaining.saturating_add(1) / 2,
+                    )?;
+                }
+            }
         }
         if project != original {
             fs::write(&project_path, &project)
@@ -1531,7 +1625,7 @@ fn prepare_media(
     {
         return Err("下载期间工程媒体地址发生变化，请重试".into());
     }
-    save_media_xml(&path, &latest, &updated)?;
+    save_media_xml(&path, &latest, &updated, None)?;
     Ok(MediaPreparation {
         xml: updated,
         downloaded_count,
@@ -1571,8 +1665,8 @@ mod tests {
     fn interview_patch(origin: &str) -> InterviewMediaPatch {
         serde_json::from_value(serde_json::json!({ "mediaAssetId": "group", "updates": [
             {"segmentIndex":0,"subSegmentIndex":0,"assetId":"audio-1","start":0,"end":1000,"voiceOnly":true,"mediaUrl":format!("{origin}/a.wav?a=1&b=2")},
-            {"segmentIndex":0,"subSegmentIndex":1,"assetId":"video-1","start":1000,"end":3000,"voiceOnly":false,"mediaUrl":format!("{origin}/v1.mp4?a=1&b=2")},
-            {"segmentIndex":1,"subSegmentIndex":0,"assetId":"video-2","start":0,"end":2000,"voiceOnly":false,"mediaUrl":format!("{origin}/v2.mp4")},
+            {"segmentIndex":0,"subSegmentIndex":1,"assetId":"video-1","start":1000,"end":3000,"voiceOnly":false,"mediaUrl":format!("{origin}/v1.mp4?a=1&b=2"),"durationMs":2000},
+            {"segmentIndex":1,"subSegmentIndex":0,"assetId":"video-2","start":0,"end":2000,"voiceOnly":false,"mediaUrl":format!("{origin}/v2.mp4"),"durationMs":2000},
             {"segmentIndex":1,"subSegmentIndex":1,"assetId":"audio-2","start":2000,"end":4000,"voiceOnly":true,"mediaUrl":format!("{origin}/a.wav?a=1&b=2")}
         ]})).unwrap()
     }
@@ -2003,6 +2097,30 @@ mod tests {
             save_interview_result(&fixture.root, &fixture.base.join("template/122"), &patch)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn interview_save_uses_final_media_duration_for_speed_and_centered_offsets() {
+        let xml = INTERVIEW_XML.replace(
+            r#"<clips id="clips"><clip id="c"><area id="a" asset-id="video-1"><property><scale>1</scale></property></area></clip></clips>"#,
+            r#"<clips id="clips"><clip id="c"><area id="a" asset-id="video-1"><source><duration>2000</duration></source><transform><speed>1</speed></transform><property><scale>1</scale></property></area><area id="b" asset-id="video-2"><source><duration>2000</duration></source><transform><speed>0.8</speed></transform><property><scale>1</scale></property></area></clip></clips>"#,
+        );
+        let fixture = interview_fixture(&xml);
+        let mut patch = interview_patch("https://media.example.test");
+        patch.updates[1].duration_ms = Some(1_999);
+        patch.updates[2].duration_ms = Some(3_001);
+
+        let updated = save_interview_result(&fixture.root, &fixture.project, &patch).unwrap();
+        assert!(updated.contains(
+            r#"asset-id="video-1"><source><duration>2000</duration></source><transform><speed data-auto-slowdown="true" data-original-speed="1">0.999</speed>"#
+        ));
+        assert!(updated.contains(
+            r#"asset-id="video-2"><source><duration>2000</duration></source><transform><speed>0.8</speed>"#
+        ));
+
+        let project = fs::read_to_string(fixture.project.join("projectFile.xml")).unwrap();
+        assert!(project.contains(r#"id="a" asset-id="video-1" offset="0""#));
+        assert!(project.contains(r#"id="b" asset-id="video-2" offset="501""#));
     }
 
     #[test]
