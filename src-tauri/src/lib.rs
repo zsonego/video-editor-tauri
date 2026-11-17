@@ -10371,6 +10371,14 @@ fn append_update_log(message: String) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
+/// 把前端媒体预览错误写入应用日志，便于排查 WebView 的真实加载状态。
+#[tauri::command]
+fn append_media_error_log(message: String) -> Result<String, String> {
+    let path = aicut_log_file_path()?;
+    app_log_error(format!("[media-preview] {message}"));
+    Ok(path.display().to_string())
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 enum MacMenuLanguage {
@@ -10727,6 +10735,7 @@ pub fn run() {
             get_terminal_info,
             quit_app,
             append_update_log,
+            append_media_error_log,
             app_updater::updater_cached_info,
             app_updater::updater_download,
             app_updater::updater_install_cached,

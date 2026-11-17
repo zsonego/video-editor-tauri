@@ -8,6 +8,7 @@ import {
   ref,
   watch,
 } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import { Canvas, Control, FabricImage, controlsUtils } from 'fabric';
 import {
   getLutLocalPath,
@@ -618,7 +619,140 @@ function addVideoToCanvas(video, revision) {
   emitPlaybackState();
 }
 
-function onVideoError() {
+const MEDIA_ERROR_NAMES = Object.freeze({
+  1: 'MEDIA_ERR_ABORTED',
+  2: 'MEDIA_ERR_NETWORK',
+  3: 'MEDIA_ERR_DECODE',
+  4: 'MEDIA_ERR_SRC_NOT_SUPPORTED',
+});
+const MEDIA_NETWORK_STATE_NAMES = Object.freeze({
+  0: 'NETWORK_EMPTY',
+  1: 'NETWORK_IDLE',
+  2: 'NETWORK_LOADING',
+  3: 'NETWORK_NO_SOURCE',
+});
+const MEDIA_READY_STATE_NAMES = Object.freeze({
+  0: 'HAVE_NOTHING',
+  1: 'HAVE_METADATA',
+  2: 'HAVE_CURRENT_DATA',
+  3: 'HAVE_FUTURE_DATA',
+  4: 'HAVE_ENOUGH_DATA',
+});
+
+function describeMediaSourceForLog(source) {
+  const value = String(source || '');
+  if (!value) return { value: '', length: 0, query: [] };
+
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      return { value, length: value.length, query: [] };
+    }
+    const query = Array.from(url.searchParams.entries()).map(([key, item]) => ({
+      key,
+      valueLength: item.length,
+    }));
+    url.search = query.length > 0
+      ? `?${query.map(({ key }) => `${encodeURIComponent(key)}=<redacted>`).join('&')}`
+      : '';
+    return { value: url.toString(), length: value.length, query };
+  } catch {
+    return { value, length: value.length, query: [] };
+  }
+}
+
+function describeTimeRangesForLog(ranges) {
+  const result = [];
+  if (!ranges) return result;
+  try {
+    for (let index = 0; index < ranges.length; index += 1) {
+      result.push({ start: ranges.start(index), end: ranges.end(index) });
+    }
+  } catch {
+    return result;
+  }
+  return result;
+}
+
+function getMediaPerformanceEntryForLog(source) {
+  if (!source || typeof performance?.getEntriesByName !== 'function') return null;
+  const entries = performance.getEntriesByName(source);
+  const entry = entries[entries.length - 1];
+  if (!entry) return null;
+  return {
+    entryType: entry.entryType,
+    initiatorType: entry.initiatorType || '',
+    duration: entry.duration,
+    transferSize: entry.transferSize,
+    encodedBodySize: entry.encodedBodySize,
+    decodedBodySize: entry.decodedBodySize,
+    nextHopProtocol: entry.nextHopProtocol || '',
+    responseStatus: Number(entry.responseStatus) || 0,
+  };
+}
+
+function writeVideoErrorLog(details) {
+  console.error('[media-preview] video load failed', details);
+  if (!window.__TAURI_INTERNALS__) return;
+  void invoke('append_media_error_log', {
+    message: JSON.stringify(details),
+  }).catch((error) => {
+    console.error('[media-preview] failed to write app log', error);
+  });
+}
+
+function onVideoError(event) {
+  const failedVideo = event?.currentTarget || videoElement;
+  const mediaError = failedVideo?.error;
+  const errorCode = Number(mediaError?.code) || 0;
+  const networkState = Number(failedVideo?.networkState) || 0;
+  const readyState = Number(failedVideo?.readyState) || 0;
+  const currentSrc = String(failedVideo?.currentSrc || '');
+  writeVideoErrorLog({
+    event: {
+      type: String(event?.type || 'error'),
+      isTrusted: Boolean(event?.isTrusted),
+    },
+    error: {
+      code: errorCode,
+      name: MEDIA_ERROR_NAMES[errorCode] || 'MEDIA_ERR_UNKNOWN',
+      message: String(mediaError?.message || ''),
+    },
+    source: describeMediaSourceForLog(props.source),
+    currentSrc: describeMediaSourceForLog(currentSrc),
+    sourceName: props.sourceName,
+    sourceRevision,
+    isCurrentElement: failedVideo === videoElement,
+    media: {
+      networkState,
+      networkStateName:
+        MEDIA_NETWORK_STATE_NAMES[networkState] || 'NETWORK_UNKNOWN',
+      readyState,
+      readyStateName: MEDIA_READY_STATE_NAMES[readyState] || 'READY_STATE_UNKNOWN',
+      currentTime: Number(failedVideo?.currentTime) || 0,
+      duration: Number.isFinite(failedVideo?.duration)
+        ? failedVideo.duration
+        : null,
+      videoWidth: Number(failedVideo?.videoWidth) || 0,
+      videoHeight: Number(failedVideo?.videoHeight) || 0,
+      paused: Boolean(failedVideo?.paused),
+      ended: Boolean(failedVideo?.ended),
+      seeking: Boolean(failedVideo?.seeking),
+      preload: String(failedVideo?.preload || ''),
+      crossOrigin: failedVideo?.crossOrigin ?? null,
+      buffered: describeTimeRangesForLog(failedVideo?.buffered),
+      seekable: describeTimeRangesForLog(failedVideo?.seekable),
+    },
+    context: {
+      onlineSource: props.onlineSource,
+      interviewSource: props.interviewSource,
+      sourceRefreshable: props.sourceRefreshable,
+      pageOrigin: window.location.origin,
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+    },
+    performance: getMediaPerformanceEntryForLog(currentSrc || props.source),
+  });
   errorMessage.value = '视频无法读取，请尝试浏览器支持的视频格式。';
   isReady.value = false;
   emit('error', errorMessage.value);
