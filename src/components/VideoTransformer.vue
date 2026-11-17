@@ -940,7 +940,25 @@ function disposeVideo() {
   isPlaying.value = false;
 }
 
-function loadSource(source) {
+async function resolvePlaybackSource(source) {
+  if (
+    !props.onlineSource ||
+    !props.interviewSource ||
+    !/^https:\/\//i.test(String(source || ''))
+  ) {
+    return source;
+  }
+  const result = await invoke('register_interview_media_proxy', {
+    sourceUrl: source,
+  });
+  const proxyUrl = String(result?.proxyUrl || '').trim();
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/v1\/interview-media\/[a-f0-9]+$/i.test(proxyUrl)) {
+    throw new Error('原生层未返回有效的采访视频代理地址');
+  }
+  return proxyUrl;
+}
+
+async function loadSource(source) {
   disposeVideo();
   errorMessage.value = '';
   if (!source) {
@@ -949,6 +967,32 @@ function loadSource(source) {
   }
 
   const revision = sourceRevision;
+  let playbackSource;
+  try {
+    playbackSource = await resolvePlaybackSource(source);
+  } catch (error) {
+    if (revision !== sourceRevision) return;
+    const message = error?.message || String(error || '采访视频代理初始化失败');
+    writeVideoErrorLog({
+      event: { type: 'proxy-registration-error', isTrusted: false },
+      error: { code: 0, name: 'INTERVIEW_MEDIA_PROXY_ERROR', message },
+      source: describeMediaSourceForLog(source),
+      sourceName: props.sourceName,
+      sourceRevision,
+      context: {
+        onlineSource: props.onlineSource,
+        interviewSource: props.interviewSource,
+        pageOrigin: window.location.origin,
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+      },
+    });
+    errorMessage.value = '采访视频在线播放初始化失败，请稍后重试。';
+    emit('error', errorMessage.value);
+    return;
+  }
+  if (revision !== sourceRevision) return;
+
   const video = document.createElement('video');
   video.preload = 'auto';
   video.playsInline = true;
@@ -962,7 +1006,7 @@ function loadSource(source) {
   video.addEventListener('error', onVideoError);
   // Setting src starts media resource selection immediately. Configure CORS and
   // listeners first so packaged WebViews do not start an initial no-CORS load.
-  video.src = source;
+  video.src = playbackSource;
 }
 
 function setNumericTransform(key, event) {

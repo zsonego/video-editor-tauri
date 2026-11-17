@@ -26,6 +26,7 @@ use std::{
 use tauri::{utils::config::Color, AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod app_updater;
+mod interview_media_proxy;
 mod project_audio;
 mod storage_cleanup;
 
@@ -4296,10 +4297,20 @@ fn adapt_area_transform_speed(area_inner: &str, video_duration_ms: u64) -> (Stri
                 original_speed
             };
             let (updated_tag, updated_value) = if needs_slowdown {
+                let original_speed_value = original_speed.parse::<f64>().unwrap_or(1.0);
+                let calculated_speed = speed_thousandths as f64 / 1000.0;
+                let adapted_speed = if original_speed_value.is_finite()
+                    && original_speed_value < 1.0
+                    && original_speed_value <= calculated_speed
+                {
+                    original_speed.as_str()
+                } else {
+                    speed_text.as_str()
+                };
                 let tag = replace_or_insert_xml_attribute(speed_tag, "data-auto-slowdown", "true");
                 (
                     replace_or_insert_xml_attribute(&tag, "data-original-speed", &original_speed),
-                    speed_text.as_str(),
+                    adapted_speed,
                 )
             } else {
                 let tag = remove_xml_attribute(speed_tag, "data-auto-slowdown");
@@ -10631,6 +10642,18 @@ pub fn run() {
                 VecDeque::<PrTemplateExportEvent>::new(),
             )));
             app_log_info("[app] PR bridge inbox managed");
+            let interview_media_proxy = match interview_media_proxy::start_interview_media_proxy()
+            {
+                Ok(runtime) => Some(runtime),
+                Err(error) => {
+                    app_log_error(format!(
+                        "[app] failed to start interview media proxy: {error}"
+                    ));
+                    None
+                }
+            };
+            app.manage(Arc::new(Mutex::new(interview_media_proxy)));
+            app_log_info("[app] interview media proxy state managed");
 
             if let Some(window) = app.get_webview_window("main") {
                 app_log_info("[app] configuring main window");
@@ -10661,12 +10684,22 @@ pub fn run() {
                         app_log_error("[app] failed to lock PR bridge during close");
                     }
                 }
+                if let Some(proxy) =
+                    window.try_state::<interview_media_proxy::InterviewMediaProxyState>()
+                {
+                    if let Ok(mut proxy) = proxy.lock() {
+                        interview_media_proxy::shutdown_interview_media_proxy(&mut proxy);
+                    } else {
+                        app_log_error("[app] failed to lock interview media proxy during close");
+                    }
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
             start_pr_bridge,
             stop_pr_bridge,
             take_pr_template_exports,
+            interview_media_proxy::register_interview_media_proxy,
             log_beauty_age_request,
             set_composer_config,
             is_windows_runtime_ready,
@@ -10823,6 +10856,25 @@ mod tests {
         assert!(adapted);
         assert!(updated.contains(">0.888</speed>"));
         assert!(updated.contains(">0.800</speed>"));
+    }
+
+    #[test]
+    fn keeps_the_slower_template_speed_when_auto_slowdown_is_faster() {
+        let xml = r#"<template><area id="a1" asset-id="asset-1"><source><duration>10000</duration></source><transform><speed>0.7</speed></transform></area><area id="a2" asset-id="asset-1"><source><duration>10000</duration></source><transform><speed>0.9</speed></transform></area></template>"#;
+        let (updated, adapted) =
+            adapt_template_asset_speeds(xml, "asset-1", 8000).expect("adapt speeds");
+        assert!(adapted);
+        assert!(updated.contains(
+            r#"id="a1" asset-id="asset-1"><source><duration>10000</duration></source><transform><speed data-auto-slowdown="true" data-original-speed="0.7">0.7</speed>"#
+        ));
+        assert!(updated.contains(
+            r#"id="a2" asset-id="asset-1"><source><duration>10000</duration></source><transform><speed data-auto-slowdown="true" data-original-speed="0.9">0.800</speed>"#
+        ));
+
+        let (restored, still_adapted) =
+            adapt_template_asset_speeds(&updated, "asset-1", 12000).expect("restore speeds");
+        assert!(!still_adapted);
+        assert_eq!(restored, xml);
     }
 
     #[test]

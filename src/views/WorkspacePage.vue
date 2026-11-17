@@ -238,6 +238,8 @@ const activeProjectFileXmlContent = ref('');
 const activeTemplateDemoSource = ref('');
 const templateOnlineUrlCache = new Map();
 const templateOnlineUrlRequests = new Map();
+const interviewMediaProxyUrlCache = new Map();
+const interviewMediaProxyRequests = new Map();
 const TEMPLATE_ASSETS_ONLINE_CACHE_MODE = 'assets-online';
 const LEGACY_TEMPLATE_ONLINE_CACHE_MODE = 'row-online';
 const TEMPLATE_ONLINE_URL_REFRESH_MARGIN_MS = 60 * 1000;
@@ -565,6 +567,28 @@ function getNarrationTrackClipSource(clip) {
     : resolveTemplateVideoSource(source);
 }
 
+async function resolveInterviewMediaProxySource(source) {
+  const remoteSource = String(source || '').trim();
+  if (!/^https:\/\//i.test(remoteSource)) return remoteSource;
+  const cached = interviewMediaProxyUrlCache.get(remoteSource);
+  if (cached) return cached;
+  const pending = interviewMediaProxyRequests.get(remoteSource);
+  if (pending) return pending;
+
+  const request = invoke('register_interview_media_proxy', {
+    sourceUrl: remoteSource,
+  })
+    .then((result) => {
+      const proxyUrl = String(result?.proxyUrl || '').trim();
+      if (!proxyUrl) throw new Error('原生层未返回采访媒体代理地址');
+      interviewMediaProxyUrlCache.set(remoteSource, proxyUrl);
+      return proxyUrl;
+    })
+    .finally(() => interviewMediaProxyRequests.delete(remoteSource));
+  interviewMediaProxyRequests.set(remoteSource, request);
+  return request;
+}
+
 function isTemplateNarrationBosFallbackPath(filePath) {
   const value = String(filePath || '').trim();
   if (!value || /^(?:https?:|blob:|data:|asset:|file:)/i.test(value)) return false;
@@ -582,6 +606,10 @@ function getNarrationTrackBosObjectPath(clip) {
 }
 
 async function getNarrationTrackFallbackSource(clip, { attempt = 0 } = {}) {
+  const interviewSource = String(clip?.filepath || '').trim();
+  if (clip?.segmentId && /^https:\/\//i.test(interviewSource)) {
+    return resolveInterviewMediaProxySource(interviewSource);
+  }
   const objectPath = getNarrationTrackBosObjectPath(clip);
   if (!objectPath) return '';
   const entry = await getTemplateOnlineUrl(objectPath, {
@@ -593,10 +621,7 @@ async function getNarrationTrackFallbackSource(clip, { attempt = 0 } = {}) {
 function getNarrationTrackClipVolume(clip) {
   const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
   if (clip?.segmentId) {
-    const segmentVolume = Number(
-      trackVolumes[clip.segmentId] ?? clip.segmentVolume ?? 50,
-    );
-    return Math.max(0, Math.min(1, (rowVolume * segmentVolume) / 10000));
+    return Math.max(0, Math.min(1, rowVolume / 100));
   }
   if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
     return Math.max(0, Math.min(1, rowVolume / 100));
@@ -668,8 +693,25 @@ async function toggleNarrationTrackPlayback() {
     startTimeMs = 0;
     audioTimelinePlayheadTime.value = 0;
   }
+  let playbackClips;
+  try {
+    playbackClips = await Promise.all(
+      narrationTrackPlaybackClips.value.map(async (clip) => {
+        if (!clip.segmentId || !/^https:\/\//i.test(String(clip.source || ''))) {
+          return clip;
+        }
+        return {
+          ...clip,
+          source: await resolveInterviewMediaProxySource(clip.source),
+        };
+      }),
+    );
+  } catch (error) {
+    systemMessage.error(error?.message || '采访音视频代理初始化失败');
+    return;
+  }
   await getNarrationTrackPlayer().play({
-    clips: narrationTrackPlaybackClips.value,
+    clips: playbackClips,
     startTimeMs,
     durationMs,
   });
@@ -728,7 +770,7 @@ function showInterviewSegmentPopup(group, event) {
   activeInterviewSegmentId.value = group.id;
   const rect = event.currentTarget.getBoundingClientRect();
   const popupWidth = 286;
-  const popupHeight = 132;
+  const popupHeight = 88;
   const viewportGap = 8;
   const left = Math.max(
     viewportGap,
@@ -742,20 +784,6 @@ function showInterviewSegmentPopup(group, event) {
     : rect.bottom + 8;
   interviewSegmentPopupStyle.left = `${left}px`;
   interviewSegmentPopupStyle.top = `${top}px`;
-}
-
-function setInterviewSegmentVolume(group, value) {
-  if (projectAudioControlsLocked.value || !group) return;
-  const normalized = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
-  trackVolumes[group.id] = normalized;
-  syncNarrationAudioPreviewVolume();
-  queueProjectAudioPatch({
-    interviewSegmentUpdates: [{
-      mediaAssetId: group.mediaAssetId,
-      segmentIndex: group.segmentIndex,
-      volume: normalized,
-    }],
-  });
 }
 
 function adjustTrackVolume(trackId, change) {
@@ -2539,17 +2567,17 @@ function getAudioFileName(filepath) {
 
 function hydrateProjectAudioVolumes() {
   const tracks = projectAudioTracks.value;
+  const interviewGroups = interviewSegmentGroups.value;
   trackVolumes['background-audio'] = tracks.background?.volume ?? 100;
-  trackVolumes['narration-audio'] = tracks.recording?.volume ?? 100;
+  trackVolumes['narration-audio'] = interviewGroups.length > 0
+    ? normalizeAudioVolume(interviewGroups[0]?.volume, 50)
+    : tracks.recording?.volume ?? 100;
   for (const clip of tracks.recording?.clips || []) {
     trackVolumes[`narration-clip-${clip.xmlIndex}`] = clip.volume;
   }
   for (const clip of narrationTimelineClips.value) {
     if (clip.volumeAdjustable !== false) trackVolumes[clip.id] = clip.volume ?? 100;
     if (clip.selectedOptionId) narrationAudioSelections[clip.id] = clip.selectedOptionId;
-  }
-  for (const group of interviewSegmentGroups.value) {
-    trackVolumes[group.id] = group.volume ?? 50;
   }
 }
 
@@ -2561,8 +2589,20 @@ function queueProjectAudioPatch(patch) {
 function persistAudioVolume(trackId) {
   const volume = normalizeAudioVolume(trackVolumes[trackId]);
   if (trackId === 'background-audio') queueProjectAudioPatch({ backgroundVolume: volume });
-  else if (trackId === 'narration-audio') queueProjectAudioPatch({ recordingVolume: volume });
-  else {
+  else if (trackId === 'narration-audio') {
+    const interviewGroups = interviewSegmentGroups.value;
+    if (interviewGroups.length > 0) {
+      queueProjectAudioPatch({
+        interviewSegmentUpdates: interviewGroups.map((group) => ({
+          mediaAssetId: group.mediaAssetId,
+          segmentIndex: group.segmentIndex,
+          volume,
+        })),
+      });
+    } else {
+      queueProjectAudioPatch({ recordingVolume: volume });
+    }
+  } else {
     const clip = narrationTimelineClips.value.find((item) => item.id === trackId);
     if (clip) queueProjectAudioPatch({ clipUpdates: [{
       index: clip.xmlIndex,
@@ -4075,6 +4115,8 @@ function clearProjectEditingState() {
   selectedVideoDownloadLoading.value = false;
   pendingOnlineAssetAutoplayKey = '';
   onlineAssetErrorRetries.clear();
+  interviewMediaProxyUrlCache.clear();
+  interviewMediaProxyRequests.clear();
   selectedVideoDuration.value = '00:00';
   selectedStyleName.value = '';
   subtitleText.value = defaultSubtitleText;
@@ -10151,6 +10193,8 @@ onBeforeUnmount(() => {
   activeTemplateDemoRequestId += 1;
   templateOnlineUrlCache.clear();
   templateOnlineUrlRequests.clear();
+  interviewMediaProxyUrlCache.clear();
+  interviewMediaProxyRequests.clear();
   void flushPendingAssetPropertyUpdates();
   cancelAllAssetVideoPreprocessTasks();
   invalidateBeautyPreview();
@@ -11742,26 +11786,6 @@ onBeforeUnmount(() => {
                         <p class="interview-segment-prompt">
                           {{ activeInterviewSegmentGroup.prompt || '暂无采访提示' }}
                         </p>
-                        <label class="interview-segment-volume-row">
-                          <span>段落音量</span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            step="1"
-                            :value="trackVolumes[activeInterviewSegmentGroup.id] ?? 50"
-                            :disabled="projectAudioControlsLocked"
-                            @input="
-                              setInterviewSegmentVolume(
-                                activeInterviewSegmentGroup,
-                                $event.target.value,
-                              )
-                            "
-                          />
-                          <strong>
-                            {{ trackVolumes[activeInterviewSegmentGroup.id] ?? 50 }}
-                          </strong>
-                        </label>
                       </div>
                     </Teleport>
 
@@ -13306,33 +13330,12 @@ onBeforeUnmount(() => {
 
 .interview-segment-prompt {
   max-height: 46px;
-  margin: 0 0 9px;
+  margin: 0;
   overflow: auto;
   color: rgba(203, 213, 225, 0.82);
   font-size: 10px;
   line-height: 1.5;
   white-space: normal;
-}
-
-.interview-segment-volume-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 26px;
-  align-items: center;
-  gap: 8px;
-  color: rgba(226, 232, 240, 0.86);
-  font-size: 10px;
-}
-
-.interview-segment-volume-row input {
-  width: 100%;
-  min-width: 0;
-  accent-color: #60a5fa;
-}
-
-.interview-segment-volume-row strong {
-  color: #ffffff;
-  font-size: 10px;
-  text-align: right;
 }
 
 .subtitle-track-clip {

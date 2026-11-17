@@ -18,7 +18,7 @@ const functionCode = (name) => {
   return descriptor.scriptSetup.content.slice(node.start, node.end);
 };
 
-test('remote video configures CORS and listeners before assigning src', () => {
+test('online interview video uses the native localhost proxy after configuring listeners', async () => {
   const calls = [];
   const video = {
     set preload(value) { calls.push(['preload', value]); },
@@ -44,13 +44,25 @@ test('remote video configures CORS and listeners before assigning src', () => {
     onVideoPause() {},
     emitTimeUpdate() {},
     onVideoError() {},
+    props: {
+      onlineSource: true,
+      interviewSource: true,
+      sourceName: '采访视频 1',
+    },
+    invoke: async (command, args) => {
+      calls.push(['invoke', command, args.sourceUrl]);
+      return {
+        proxyUrl:
+          'http://127.0.0.1:32146/v1/interview-media/abcdef0123456789',
+      };
+    },
   };
   const loadSource = runInNewContext(
-    `${functionCode('loadSource')}\nloadSource`,
+    `${functionCode('resolvePlaybackSource')}\n${functionCode('loadSource')}\nloadSource`,
     context,
   );
 
-  loadSource('https://media.example.test/interview.mp4');
+  await loadSource('https://aicutx.bj.bcebos.com/aicut/interview.mp4?authorization=signed');
 
   const sourceIndex = calls.findIndex(([name]) => name === 'src');
   const crossOriginIndex = calls.findIndex(([name]) => name === 'crossOrigin');
@@ -59,6 +71,15 @@ test('remote video configures CORS and listeners before assigning src', () => {
   );
   assert.ok(sourceIndex > crossOriginIndex);
   assert.ok(sourceIndex > errorListenerIndex);
+  assert.deepEqual(calls.find(([name]) => name === 'invoke'), [
+    'invoke',
+    'register_interview_media_proxy',
+    'https://aicutx.bj.bcebos.com/aicut/interview.mp4?authorization=signed',
+  ]);
+  assert.deepEqual(calls[sourceIndex], [
+    'src',
+    'http://127.0.0.1:32146/v1/interview-media/abcdef0123456789',
+  ]);
   assert.equal(context.videoElement, video);
   assert.equal(context.errorMessage.value, '');
 });

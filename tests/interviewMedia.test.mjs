@@ -13,7 +13,7 @@ import {
   hasSpecialMediaAsset,
   isTemplatePlaceholderVideoPath,
 } from '../src/utils/interviewMedia.js';
-import { parseProjectAudioTracks } from '../src/utils/projectAudio.js';
+import { normalizeAudioVolume, parseProjectAudioTracks } from '../src/utils/projectAudio.js';
 import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
 
 const require = createRequire(import.meta.url);
@@ -201,37 +201,44 @@ const bindingCode = (name) => {
   return descriptor.scriptSetup.content.slice(node.init.start, node.init.end);
 };
 
-test('segment volume control updates the shared UI value and queues one segment patch', () => {
+test('interview narration track volume queues every segment and keeps ordinary narration unchanged', () => {
   const patches = [];
-  const trackVolumes = reactive({});
-  const projectAudioControlsLocked = ref(false);
-  let syncCalls = 0;
-  const setInterviewSegmentVolume = runInNewContext(
-    `${functionCode('setInterviewSegmentVolume')}\nsetInterviewSegmentVolume`,
+  const trackVolumes = reactive({ 'narration-audio': 37 });
+  const interviewSegmentGroups = ref([
+    { mediaAssetId: 'same', segmentIndex: 0 },
+    { mediaAssetId: 'same', segmentIndex: 1 },
+  ]);
+  const persistAudioVolume = runInNewContext(
+    `${functionCode('persistAudioVolume')}\npersistAudioVolume`,
     {
-      projectAudioControlsLocked,
       trackVolumes,
-      syncNarrationAudioPreviewVolume: () => { syncCalls += 1; },
+      interviewSegmentGroups,
+      narrationTimelineClips: ref([]),
+      normalizeAudioVolume,
       queueProjectAudioPatch: (patch) => patches.push(patch),
     },
   );
-  const group = {
-    id: 'interview-segment-0-1',
-    mediaAssetId: 'same',
-    segmentIndex: 1,
-  };
 
-  setInterviewSegmentVolume(group, 37.4);
-  assert.equal(trackVolumes[group.id], 37);
-  assert.equal(syncCalls, 1);
+  persistAudioVolume('narration-audio');
   assert.deepEqual(JSON.parse(JSON.stringify(patches)), [{ interviewSegmentUpdates: [{
+    mediaAssetId: 'same', segmentIndex: 0, volume: 37,
+  }, {
     mediaAssetId: 'same', segmentIndex: 1, volume: 37,
   }] }]);
 
-  projectAudioControlsLocked.value = true;
-  setInterviewSegmentVolume(group, 80);
-  assert.equal(trackVolumes[group.id], 37);
-  assert.equal(patches.length, 1);
+  interviewSegmentGroups.value = [];
+  trackVolumes['narration-audio'] = 65;
+  persistAudioVolume('narration-audio');
+  assert.deepEqual(JSON.parse(JSON.stringify(patches[1])), { recordingVolume: 65 });
+});
+
+test('interview track playback uses the one overall track volume and segment popup has no slider', () => {
+  const getNarrationTrackClipVolume = runInNewContext(
+    `${functionCode('getNarrationTrackClipVolume')}\ngetNarrationTrackClipVolume`,
+    { trackVolumes: reactive({ 'narration-audio': 50 }) },
+  );
+  assert.equal(getNarrationTrackClipVolume({ segmentId: 'segment-1', segmentVolume: 12 }), 0.5);
+  assert.doesNotMatch(source, /interview-segment-volume-row/);
 });
 
 function workspace({

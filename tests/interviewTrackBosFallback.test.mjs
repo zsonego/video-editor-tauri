@@ -18,6 +18,7 @@ function functionCode(name) {
 
 function harness(cacheMode = 'assets-online') {
   const requests = [];
+  const proxyRequests = [];
   const context = {
     activeTemplateLocalInfo: { value: { cacheMode } },
     supportsTemplateOnlineFallback: (info) => ['assets-online', 'row-online'].includes(info?.cacheMode),
@@ -28,17 +29,26 @@ function harness(cacheMode = 'assets-online') {
       requests.push({ objectPath, ...options });
       return { url: `https://bos.example.test/${objectPath}?fresh=${options.force}` };
     },
+    interviewMediaProxyUrlCache: new Map(),
+    interviewMediaProxyRequests: new Map(),
+    invoke: async (command, args) => {
+      proxyRequests.push({ command, ...args });
+      return {
+        proxyUrl: 'http://127.0.0.1:32146/v1/interview-media/abcdef',
+      };
+    },
   };
   const functions = [
+    'resolveInterviewMediaProxySource',
     'isTemplateNarrationBosFallbackPath',
     'getNarrationTrackBosObjectPath',
     'getNarrationTrackFallbackSource',
   ].map(functionCode).join('\n');
   const bindings = runInNewContext(
-    `${functions}; ({ isTemplateNarrationBosFallbackPath, getNarrationTrackBosObjectPath, getNarrationTrackFallbackSource })`,
+    `${functions}; ({ resolveInterviewMediaProxySource, isTemplateNarrationBosFallbackPath, getNarrationTrackBosObjectPath, getNarrationTrackFallbackSource })`,
     context,
   );
-  return { ...bindings, requests };
+  return { ...bindings, requests, proxyRequests };
 }
 
 test('template interview audio and video paths are eligible for BOS playback fallback', () => {
@@ -86,5 +96,25 @@ test('a second BOS fallback request forces a fresh signed URL', async () => {
   assert.deepEqual(h.requests, [
     { objectPath: 'template-bucket/100/DN001.mp4', force: false },
     { objectPath: 'template-bucket/100/DN001.mp4', force: true },
+  ]);
+});
+
+test('generated interview track media falls back through the native localhost proxy', async () => {
+  const h = harness();
+  const source =
+    'https://aicutx.bj.bcebos.com/aicut/interview.mp4?authorization=signed';
+  const proxied = await h.getNarrationTrackFallbackSource({
+    segmentId: 'interview-segment-0-0',
+    filepath: source,
+  });
+  assert.equal(
+    proxied,
+    'http://127.0.0.1:32146/v1/interview-media/abcdef',
+  );
+  assert.deepEqual(h.proxyRequests, [
+    {
+      command: 'register_interview_media_proxy',
+      sourceUrl: source,
+    },
   ]);
 });
