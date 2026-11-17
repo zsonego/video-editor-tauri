@@ -26,7 +26,7 @@
  *   <仓库根目录>/.aicut-release.env（已被 .gitignore 忽略）
  *   <仓库根目录>/aicut-updater.key（仅私钥路径有默认值，密码必须显式提供）
  *
- * 构建失败会自动把三个版本号文件恢复原样。
+ * 构建失败会自动把版本号文件（含 Cargo.lock）恢复原样。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -79,6 +79,11 @@ const VERSION_FILES = [
   {
     path: join(rootDir, 'src-tauri/Cargo.toml'),
     pattern: new RegExp('^(version\\s*=\\s*")[^"]+(")', 'm'),
+  },
+  {
+    // Cargo.lock 由 cargo 自己更新，这里登记是为了失败时能一起还原
+    path: join(rootDir, 'src-tauri/Cargo.lock'),
+    pattern: new RegExp('(name = "aicut"\\r?\\nversion = ")[^"]+(")'),
   },
 ];
 
@@ -307,7 +312,14 @@ function main() {
     run('node', ['scripts/prepare-macos-dylibs.mjs'], env);
 
     log('[2/5] 执行 tauri build（这一步比较久）…');
-    run('pnpm', buildArgs, env);
+    try {
+      run('pnpm', buildArgs, env);
+    } catch {
+      // DMG 阶段偶发 Finder/AppleScript 失败，重跑一次通常就能过（Rust 已编译好，很快）
+      log('');
+      log('[2/5] 构建失败，重试一次…');
+      run('pnpm', buildArgs, env);
+    }
     buildSucceeded = true;
 
     log('[3/5] 校验产物…');
@@ -365,7 +377,7 @@ function main() {
     if (!buildSucceeded) {
       restoreVersionFiles(originals);
       log('');
-      log('[release:mac] 构建失败，已把三个版本号文件恢复原样。');
+      log('[release:mac] 构建失败，已把版本号文件恢复原样。');
     }
     throw error;
   }
