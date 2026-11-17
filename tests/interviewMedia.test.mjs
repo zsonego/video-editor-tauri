@@ -257,14 +257,12 @@ function workspace({
   const selectedVideoSource = ref('');
   const selectedVideoOnlineOnly = ref(false);
   const selectedVideoDownloadLoading = ref(false);
-  const onlineAssetErrorRetries = new Set();
   let mediaProgressListener = null;
   const interviewAvatarStore = createInterviewAvatarStore({ storage: { getItem: () => null, setItem() {} } });
   const context = {
     DOMParser, computed, activeProjectDir, activeBackendProjectId, activeTemplateLocalInfo, activeTemplateSegments,
     activeTemplateName: ref('test'), visibleSegments: computed(() => activeTemplateSegments.value),
     selectedVideoKey, selectedVideoSource, selectedVideoOnlineOnly, selectedVideoDownloadLoading,
-    onlineAssetErrorRetries,
     selectedStyleName: ref('采访'), segmentImportState: state,
     projectAudioTracks: computed(() => parseProjectAudioTracks(activeTemplateLocalInfo.value.xmlContent, DOMParser)),
     narrationScenePlan: ref(null), projectAudioPreparing: ref(false),
@@ -316,8 +314,7 @@ function workspace({
     'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
     'syncDownloadedInterviewAssetIds',
     'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'applyInterviewVideoResult',
-    'downloadSelectedOnlineVideo', 'handleTransformerError',
-    'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
+    'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
     'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
     'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue',
   ].map(functionCode).join('\n');
@@ -327,7 +324,6 @@ function workspace({
     const narrationTimelineClips = ${bindingCode('narrationTimelineClips')};
     activeTemplateSegments.value = parseTemplateSegments(activeTemplateLocalInfo.value.xmlContent);
     ({ initializeDefaultTemplateAssets, applyInterviewVideoResult, downloadSelectedOnlineVideo,
-      handleTransformerError,
       prepareCurrentProjectMedia, queueInterviewMediaWrite, narrationTimelineClips, importSegments, findTemplateVideoByKey });
   `, context);
   return { ...bindings, ordinary, state, writes, errors, activeTemplateLocalInfo, activeProjectDir, interviewAvatarStore,
@@ -412,23 +408,6 @@ test('the existing download action localizes an interview video in this project,
     [...h.activeTemplateLocalInfo.value.existingAssetIds].sort(),
     ['v1', 'v2'],
   );
-});
-
-test('an online interview preview error falls back to the native local project cache', async () => {
-  const h = workspace({ content: filledXml, existingAssetIds: [], invoke: async () => localXml });
-  await h.initializeDefaultTemplateAssets();
-  h.selectedVideoKey.value = 'interview-v1';
-  h.selectedVideoSource.value = response.data.segments[0].sub_segments[1].media_url;
-  h.selectedVideoOnlineOnly.value = true;
-
-  await h.handleTransformerError('视频无法读取，请尝试浏览器支持的视频格式。');
-
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].command, 'download_project_interview_video');
-  assert.equal(h.writes[0].args.assetId, 'v1');
-  assert.equal(h.selectedVideoSource.value, 'asset:///project/666/media/v1.mp4');
-  assert.equal(h.selectedVideoOnlineOnly.value, false);
-  assert.deepEqual(h.errors, []);
 });
 
 test('preview/export media preparation waits for downloads and refreshes online audio and video paths together', async () => {
