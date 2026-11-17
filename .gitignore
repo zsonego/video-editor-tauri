@@ -31,3 +31,6 @@ video-editor-v4
 # Tauri 更新签名私钥（不要提交）
 aicut-updater.key
 aicut-updater.key.pub
+
+# 本地打包用的签名密码等环境变量（不要提交）
+.aicut-release.env
