@@ -1,7 +1,7 @@
 {
   "name": "video-editor-tauri",
   "private": true,
-  "version": "1.6.8",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
