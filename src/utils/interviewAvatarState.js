@@ -62,6 +62,10 @@ export function createInterviewAvatarStore({
         avatars: previous?.sourceTaskId === sourceTaskId ? previous.avatars : {},
       });
       if (!record) throw new Error('采访任务信息不完整，无法关联数字人生成');
+      // Keep the full response in memory so the property panel can use
+      // original_video candidates. persist() always normalizes the record, so
+      // signed URLs and transcripts are never written to localStorage.
+      record.sourceResult = result;
       records.set(key, record);
       persist();
       return records.get(key);

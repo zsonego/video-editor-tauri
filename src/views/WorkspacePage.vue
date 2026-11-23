@@ -35,9 +35,11 @@ import {
   createNarrationTask,
   getNarrationScenePlanList,
   getNarrationVideoStatus,
+  getNarrationVideoSubSegmentsStatus,
   getNarrationAvatarStatus,
   submitNarrationAvatar,
   submitNarrationVideo,
+  submitNarrationVideoSubSegments,
 } from '../api/narration';
 import {
   downloadTemplateCover,
@@ -67,12 +69,21 @@ import {
 import {
   buildInterviewAvatarPatch,
   buildNarrationAvatarPayload,
-  getInterviewAvatarContext,
   getInterviewAvatarPreviewMode,
   pollNarrationAvatarStatus,
 } from '../utils/narrationAvatar';
 import { createInterviewAvatarStore } from '../utils/interviewAvatarState';
+import {
+  buildInterviewVideoCandidateMediaPatch,
+  buildInterviewVideoCandidatePayload,
+  getInterviewVideoCandidateData,
+  queryInterviewVideoCandidate,
+} from '../utils/interviewVideoCandidates';
 import { renameCachedProjectTemplate } from '../utils/projectTitle';
+import {
+  getProjectWorkspaceErrorMessage,
+  isProjectWorkspaceMissingError,
+} from '../utils/projectWorkspace';
 import {
   buildInterviewMediaPatch,
   getInterviewTimelineClips,
@@ -301,6 +312,9 @@ const showFinishedControls = ref(false);
 const selectedVideoName = ref('');
 const selectedVideoKey = ref('');
 const selectedVideoAssetId = ref('');
+const selectedInterviewMediaAssetId = ref('');
+const selectedInterviewSegmentIndex = ref(-1);
+const selectedInterviewMainSegmentKey = ref('');
 const selectedStyleName = ref('');
 const defaultSubtitleText = '';
 const subtitleText = ref(defaultSubtitleText);
@@ -987,20 +1001,27 @@ const collapsedSegmentCollectionIds = ref(new Set());
 const specialMediaAssetUploadIds = reactive(new Set());
 const specialMediaAssetTranscodingIds = reactive(new Set());
 const interviewAvatarProcessingIds = reactive(new Set());
+const interviewVideoCandidateProcessingIds = reactive(new Set());
 const materialProcessingBusy = computed(
   () =>
     materialImportRunning.value ||
     specialMediaAssetUploadIds.size > 0 ||
-    interviewAvatarProcessingIds.size > 0,
+    interviewAvatarProcessingIds.size > 0 ||
+    interviewVideoCandidateProcessingIds.size > 0,
 );
 const specialMediaAssetControllers = new Map();
 const interviewAvatarControllers = new Map();
+const interviewVideoCandidateControllers = new Map();
+const interviewVideoCandidateStates = reactive(new Map());
 let interviewMediaWriteQueue = Promise.resolve();
 const interviewAvatarStore = createInterviewAvatarStore({
   onSaveError: () => systemMessage.error('采访任务信息本地保存失败，重启后需重新导入素材'),
 });
 const DEFAULT_INTERVIEW_AVATAR_STATE = Object.freeze({
   mode: 'original', loading: false, submitted: false,
+});
+const DEFAULT_INTERVIEW_VIDEO_CANDIDATE_STATE = Object.freeze({
+  options: [], selectedIndex: 0, loading: false,
 });
 let exportInterval = null;
 let exportPreparedMediaProgress = 0;
@@ -1646,23 +1667,77 @@ const selectedVideoGeneratePath = computed(() =>
   ),
 );
 const selectedVideoIsInterview = computed(() =>
-  Boolean(findTemplateVideoByKey(selectedVideoKey.value)?.generatedInterview),
+  Boolean(selectedInterviewMediaAssetId.value && selectedInterviewSegmentIndex.value >= 0),
 );
 const selectedVideoIsSpecialSegment = computed(() =>
-  Boolean(String(findTemplateVideoByKey(selectedVideoKey.value)?.segmentKey || '').trim()),
+  Boolean(selectedInterviewMainSegmentKey.value),
 );
+const selectedInterviewMainSegment = computed(() => {
+  if (!selectedVideoIsInterview.value) return null;
+  for (const segment of importSegments.value) {
+    if (!segment.special || segment.sourceId !== selectedInterviewMediaAssetId.value) continue;
+    const mainSegment = segment.videos.find(
+      (video) => video.interviewMainSegment &&
+        video.segmentIndex === selectedInterviewSegmentIndex.value,
+    );
+    if (mainSegment) return mainSegment;
+  }
+  return null;
+});
+const selectedInterviewPrimaryVideo = computed(() =>
+  selectedInterviewMainSegment.value?.subSegmentItems?.find(
+    (item) => !item.voiceOnly,
+  ) || null,
+);
+const selectedInterviewSubSegmentOptions = computed(() => {
+  const items = selectedInterviewMainSegment.value?.subSegmentItems || [];
+  return items.map((item, index) => ({
+    id: item.id,
+    assetId: item.assetId,
+    label: items.length === 1 ? '子片段' : `子片段${index + 1}`,
+    voiceOnly: Boolean(item.voiceOnly),
+    selected: !item.voiceOnly && item.id === selectedVideoKey.value,
+  }));
+});
+function getInterviewVideoCandidateStateKey(
+  projectDir,
+  mediaAssetId,
+  sourceTaskId,
+  segmentIndex,
+) {
+  return JSON.stringify([
+    String(projectDir || ''),
+    String(mediaAssetId || ''),
+    String(sourceTaskId || ''),
+    Number(segmentIndex),
+  ]);
+}
+
+function getOrCreateInterviewVideoCandidateState(key) {
+  let state = interviewVideoCandidateStates.get(key);
+  if (!state) {
+    state = reactive({ selectedIndex: 0, loading: false });
+    interviewVideoCandidateStates.set(key, state);
+  }
+  return state;
+}
+
 const selectedInterviewAvatarState = computed(() => {
   if (!selectedVideoIsInterview.value) return DEFAULT_INTERVIEW_AVATAR_STATE;
   try {
-    const context = getInterviewAvatarContext(
-      activeTemplateLocalInfo.value?.xmlContent,
-      selectedVideoAssetId.value,
-    );
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
     const state = interviewAvatarStore.get(activeProjectDir.value, context.mediaAssetId)
       ?.avatars[context.segmentIndex];
-    const appliedMode = getInterviewAvatarPreviewMode(
-      activeTemplateLocalInfo.value?.xmlContent, selectedVideoAssetId.value,
-    );
+    const previewAssetId = selectedInterviewPrimaryVideo.value?.assetId || '';
+    const appliedMode = previewAssetId
+      ? getInterviewAvatarPreviewMode(
+          activeTemplateLocalInfo.value?.xmlContent,
+          previewAssetId,
+        )
+      : 'original';
     const busy = Boolean(state?.loading || state?.switching);
     return {
       mode: busy ? state.mode : appliedMode,
@@ -1673,6 +1748,73 @@ const selectedInterviewAvatarState = computed(() => {
     return DEFAULT_INTERVIEW_AVATAR_STATE;
   }
 });
+const selectedInterviewVideoCandidateState = computed(() => {
+  if (!selectedVideoIsInterview.value) return DEFAULT_INTERVIEW_VIDEO_CANDIDATE_STATE;
+  try {
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
+    const source = interviewAvatarStore.get(
+      activeProjectDir.value,
+      context.mediaAssetId,
+    );
+    if (!source) return DEFAULT_INTERVIEW_VIDEO_CANDIDATE_STATE;
+    const { candidates } = getInterviewVideoCandidateData(source, context.segmentIndex);
+    const key = getInterviewVideoCandidateStateKey(
+      activeProjectDir.value,
+      context.mediaAssetId,
+      source.sourceTaskId,
+      context.segmentIndex,
+    );
+    const state = interviewVideoCandidateStates.get(key);
+    const selectedIndex = candidates.some(
+      (candidate) => candidate.index === state?.selectedIndex,
+    ) ? state.selectedIndex : 0;
+    return {
+      options: candidates.map(({ index, label }) => ({ index, label })),
+      selectedIndex,
+      loading: Boolean(state?.loading),
+    };
+  } catch {
+    return DEFAULT_INTERVIEW_VIDEO_CANDIDATE_STATE;
+  }
+});
+const selectedInterviewSourceImported = computed(() => {
+  if (!selectedVideoIsInterview.value) return false;
+  const source = interviewAvatarStore.get(
+    activeProjectDir.value,
+    selectedInterviewMediaAssetId.value,
+  );
+  return Boolean(source?.sourceTaskId);
+});
+const selectedInterviewVideoCandidateHydrationKey = computed(() => {
+  if (!selectedVideoIsInterview.value) return '';
+  try {
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
+    const source = interviewAvatarStore.get(
+      activeProjectDir.value,
+      context.mediaAssetId,
+    );
+    if (!source?.sourceTaskId) return '';
+    return JSON.stringify([
+      activeProjectDir.value,
+      context.mediaAssetId,
+      source.sourceTaskId,
+      Boolean(source.sourceResult),
+    ]);
+  } catch {
+    return '';
+  }
+});
+watch(
+  selectedInterviewVideoCandidateHydrationKey,
+  () => { void hydrateSelectedInterviewVideoCandidates(); },
+  { immediate: true },
+);
 const selectedVideoPropertiesLocked = computed(
   () =>
     activeProjectHasPaid.value ||
@@ -1694,7 +1836,8 @@ const projectAudioControlsLocked = computed(() =>
   projectAudioPreparing.value ||
   projectPreviewRunning.value ||
   exportPreparing.value ||
-  exportRunning.value,
+  exportRunning.value ||
+  interviewVideoCandidateProcessingIds.size > 0,
 );
 const defaultTemplateConfirmTitle = computed(() =>
   pendingDefaultTemplateAction.value === 'preview' ? '确认预览' : '确认导出',
@@ -1939,9 +2082,12 @@ async function getTemplateOnlineUrl(objectPath, { force = false } = {}) {
 
 function findTemplateVideoByKey(videoKey) {
   for (const segment of importSegments.value) {
-    const video = segment.videos.find(
-      (candidate) => (candidate.id || candidate.name) === videoKey,
-    );
+    const video = segment.videos.flatMap((candidate) => [
+      candidate,
+      ...(Array.isArray(candidate.subSegmentItems)
+        ? candidate.subSegmentItems
+        : []),
+    ]).find((candidate) => (candidate.id || candidate.name) === videoKey);
     if (video) return video;
   }
   return null;
@@ -3262,8 +3408,12 @@ function collectInvalidDurationVideoKeys() {
 
   for (const segment of importSegments.value) {
     segment.videos.forEach((video, videoIndex) => {
-      const assetId = String(video?.assetId || '');
-      if (adaptedAssetIds.has(assetId)) {
+      const assetIds = video?.interviewMainSegment
+        ? (video.subSegmentItems || [])
+            .filter((item) => !item.voiceOnly)
+            .map((item) => String(item.assetId || ''))
+        : [String(video?.assetId || '')];
+      if (assetIds.some((assetId) => adaptedAssetIds.has(assetId))) {
         invalidKeys.add(getVideoItemKey(segment, video, videoIndex));
       }
     });
@@ -3961,47 +4111,107 @@ async function initializeDefaultTemplateAssets({ refreshSpecial = false } = {}) 
 
   for (const segment of segments) {
     const state = getSegmentImportState(segment.id);
-    const specialVideoAssets = segment.special
-      ? (segment.defaultAssets || []).filter((asset) => {
-          const filepath = String(asset.filepath || '').trim();
-          if (!filepath) return false;
-          // 采访片段现在直接引用 PR 的原始素材文件，扩展名可能是 mxf/mts 等，
-          // 不再只认 mp4/mov；音频文件（wav 等）仍不参与视频映射。
-          return VIDEO_SOURCE_EXTENSION_PATTERN.test(filepath.split('?')[0]);
-        })
-      : [];
-    // 采访分组按 <segments> 数量取代表视频：多个片段可能共用同一个视频文件，
-    // 不能再按 filepath 去重，否则 O1~O4 会被压成一条。
-    const specialSegmentCount = Number(segment.segmentCount) || 0;
-    const assets = segment.special
-      ? specialVideoAssets.slice(
-          0,
-          specialSegmentCount > 0
-            ? specialSegmentCount
-            : specialVideoAssets.length,
-        )
-      : segment.defaultAssets || [];
-    if ((state.videos.length > 0 && !(segment.special && refreshSpecial)) ||
-        (!assets.length && !(segment.special && refreshSpecial))) {
+    const assets = segment.defaultAssets || [];
+    if (state.videos.length > 0 && !(segment.special && refreshSpecial)) {
       continue;
     }
+    if (!segment.special && !assets.length) continue;
 
     const videos = [];
     const specialSegments = Array.isArray(segment.segments)
       ? segment.segments
       : [];
-    for (const [index, asset] of assets.entries()) {
-      const video = await createTemplateAssetVideo(asset, index, {
-        interview: segment.special,
-      });
-      if (segment.special) {
-        const segmentInfo = specialSegments[index] || null;
-        video.segmentKey = segmentInfo?.key || '';
-        video.prompt = segmentInfo?.prompt || '';
-        video.segmentDurationSeconds =
-          (Number(segmentInfo?.duration) || 0) / 1000;
+    if (segment.special) {
+      const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
+      const timelineClips = getInterviewTimelineClips(
+        activeTemplateLocalInfo.value?.xmlContent,
+      ).filter((clip) => clip.mediaAssetId === segment.sourceId);
+      for (const [segmentIndex, segmentInfo] of specialSegments.entries()) {
+        const subSegments = Array.isArray(segmentInfo.subSegments)
+          ? segmentInfo.subSegments
+          : [];
+        const subSegmentItems = [];
+        for (const [subSegmentIndex, subSegment] of subSegments.entries()) {
+          const timelineClip = timelineClips.find(
+            (clip) => clip.segmentIndex === segmentIndex &&
+              clip.assetId === subSegment.assetId &&
+              clip.voiceOnly === subSegment.voiceOnly,
+          );
+          const itemName = subSegments.length === 1
+            ? '子片段'
+            : `子片段${subSegmentIndex + 1}`;
+          const common = {
+            id: `interview-subsegment-${segment.sourceId}-${segmentIndex}-${subSegmentIndex}`,
+            name: itemName,
+            assetId: subSegment.assetId,
+            voiceOnly: Boolean(subSegment.voiceOnly),
+            interviewMediaAssetId: segment.sourceId,
+            interviewSegmentIndex: segmentIndex,
+            interviewMainSegmentKey: `interview-main-${segment.sourceId}-${segmentIndex}`,
+            segmentKey: segmentInfo.key || '',
+            segmentIndex,
+            subSegmentIndex,
+            segmentDurationSeconds: (Number(segmentInfo.duration) || 0) / 1000,
+          };
+          if (subSegment.voiceOnly) {
+            const filepath = String(
+              timelineClip?.filepath || assetsById.get(subSegment.assetId)?.filepath || '',
+            ).trim();
+            subSegmentItems.push({
+              ...common,
+              source: filepath ? resolveTemplateVideoSource(filepath) : '',
+              localPath: /^https?:\/\//i.test(filepath)
+                ? ''
+                : resolveTemplateAssetPath(filepath),
+              onlineOnly: /^https?:\/\//i.test(filepath),
+              generatedInterview: !isTemplatePlaceholderVideoPath(filepath),
+              duration: formatTimelineTick(
+                Math.max(0, (Number(subSegment.end) - Number(subSegment.start)) / 1000),
+              ),
+              durationSeconds: Math.max(
+                0,
+                (Number(subSegment.end) - Number(subSegment.start)) / 1000,
+              ),
+            });
+            continue;
+          }
+          const asset = assetsById.get(subSegment.assetId) || {
+            id: subSegment.assetId,
+            filepath: timelineClip?.filepath || '',
+          };
+          const video = await createTemplateAssetVideo(asset, subSegmentIndex, {
+            interview: true,
+          });
+          subSegmentItems.push({ ...video, ...common, voiceOnly: false });
+        }
+        const firstVideo = subSegmentItems.find((item) => !item.voiceOnly);
+        const mainSegmentKey = `interview-main-${segment.sourceId}-${segmentIndex}`;
+        videos.push({
+          ...(firstVideo || {}),
+          id: mainSegmentKey,
+          name: specialSegments.length === 1
+            ? '主片段'
+            : `主片段${segmentIndex + 1}`,
+          assetId: firstVideo?.assetId || '',
+          source: firstVideo?.source || '',
+          localPath: firstVideo?.localPath || '',
+          onlineOnly: Boolean(firstVideo?.onlineOnly),
+          generatedInterview: Boolean(firstVideo?.generatedInterview),
+          interviewMainSegment: true,
+          interviewMediaAssetId: segment.sourceId,
+          interviewSegmentIndex: segmentIndex,
+          interviewMainSegmentKey: mainSegmentKey,
+          segmentKey: segmentInfo.key || '',
+          segmentIndex,
+          prompt: segmentInfo.prompt || '',
+          segmentDurationSeconds: (Number(segmentInfo.duration) || 0) / 1000,
+          subSegmentItems,
+        });
       }
-      videos.push(video);
+    } else {
+      for (const [index, asset] of assets.entries()) {
+        videos.push(await createTemplateAssetVideo(asset, index));
+      }
     }
     if (projectDir !== activeProjectDir.value) return;
 
@@ -4117,6 +4327,9 @@ function clearProjectEditingState() {
   selectedVideoName.value = '';
   selectedVideoKey.value = '';
   selectedVideoAssetId.value = '';
+  selectedInterviewMediaAssetId.value = '';
+  selectedInterviewSegmentIndex.value = -1;
+  selectedInterviewMainSegmentKey.value = '';
   selectedVideoSource.value = '';
   selectedVideoPath.value = '';
   selectedVideoOnlineOnly.value = false;
@@ -4332,7 +4545,20 @@ function blockWhileMaterialImporting() {
 
 function handleMaterialVideoItemClick(segment, video, videoIndex) {
   if (isMaterialSlotProcessing(segment, videoIndex)) return;
+  if (segment.special && video?.interviewMainSegment) {
+    const firstVideo = video.subSegmentItems?.find((item) => !item.voiceOnly);
+    selectVideoForTimeline(firstVideo || video, segment.name);
+    return;
+  }
   selectVideoForTimeline(video, segment.name);
+}
+
+function handleInterviewSubSegmentSelect(subSegmentId) {
+  const item = selectedInterviewMainSegment.value?.subSegmentItems?.find(
+    (candidate) => candidate.id === subSegmentId,
+  );
+  if (!item || item.voiceOnly) return;
+  selectVideoForTimeline(item, selectedStyleName.value);
 }
 
 function getCurrentAssetTransformValues(assetId, previousVideo = null) {
@@ -5214,10 +5440,22 @@ function isSpecialMediaAssetTranscoding(segment) {
 
 function cancelSpecialMediaAssetProcessing() {
   cancelInterviewAvatarProcessing();
+  cancelInterviewVideoCandidateProcessing();
   for (const controller of specialMediaAssetControllers.values()) controller.abort();
   specialMediaAssetControllers.clear();
   specialMediaAssetUploadIds.clear();
   specialMediaAssetTranscodingIds.clear();
+}
+
+function cancelInterviewVideoCandidateProcessing(projectDir, mediaAssetId) {
+  for (const [key, job] of interviewVideoCandidateControllers) {
+    if (projectDir && job.projectDir !== projectDir) continue;
+    if (mediaAssetId && job.mediaAssetId !== mediaAssetId) continue;
+    job.controller.abort();
+    if (job.state) job.state.loading = false;
+    if (job.processingKey) interviewVideoCandidateProcessingIds.delete(job.processingKey);
+    interviewVideoCandidateControllers.delete(key);
+  }
 }
 
 function cancelInterviewAvatarProcessing(projectDir, mediaAssetId) {
@@ -5252,6 +5490,162 @@ async function queueInterviewMediaWrite(projectDir, assertCurrent, write) {
   return pending;
 }
 
+async function hydrateSelectedInterviewVideoCandidates() {
+  if (!selectedVideoIsInterview.value) return;
+  let job;
+  try {
+    const projectDir = activeProjectDir.value;
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
+    const source = interviewAvatarStore.get(projectDir, context.mediaAssetId);
+    if (!source?.sourceTaskId || source.sourceResult) return;
+    const key = JSON.stringify([
+      'hydrate', projectDir, context.mediaAssetId, source.sourceTaskId,
+    ]);
+    if (interviewVideoCandidateControllers.has(key)) return;
+    const stateKey = getInterviewVideoCandidateStateKey(
+      projectDir,
+      context.mediaAssetId,
+      source.sourceTaskId,
+      context.segmentIndex,
+    );
+    const state = getOrCreateInterviewVideoCandidateState(stateKey);
+    const controller = new AbortController();
+    job = {
+      key, controller, state, projectDir,
+      mediaAssetId: context.mediaAssetId,
+      sourceTaskId: source.sourceTaskId,
+    };
+    interviewVideoCandidateControllers.set(key, job);
+    state.loading = true;
+    const response = await getNarrationVideoStatus(source.sourceTaskId, {
+      signal: controller.signal,
+    });
+    throwIfNarrationVideoAborted(controller.signal);
+    assertNarrationVideoResponse(response, '采访视频切片信息查询失败');
+    if (String(response?.data?.status || '').trim().toLowerCase() !== 'completed') return;
+    const current = interviewAvatarStore.get(projectDir, context.mediaAssetId);
+    if (current?.sourceTaskId !== source.sourceTaskId) return;
+    interviewAvatarStore.remember(
+      projectDir,
+      context.mediaAssetId,
+      source.sourceTaskId,
+      response,
+    );
+  } catch (error) {
+    if (job?.controller.signal.aborted || error?.name === 'AbortError') return;
+    console.error('[interview-video-candidate] source result hydration failed:', error);
+  } finally {
+    if (job && interviewVideoCandidateControllers.get(job.key) === job) {
+      job.state.loading = false;
+      interviewVideoCandidateControllers.delete(job.key);
+    }
+  }
+}
+
+async function handleInterviewVideoCandidateChange(candidateIndex) {
+  if (!selectedVideoIsInterview.value) return;
+  let job;
+  let previousIndex = 0;
+  try {
+    if (activeProjectReadOnly.value) {
+      systemMessage.error('当前工程只读，无法切换主片段');
+      return;
+    }
+    if (interviewAvatarProcessingIds.size > 0 || specialMediaAssetUploadIds.size > 0) {
+      systemMessage.info('采访素材正在处理，请完成后再切换主片段');
+      return;
+    }
+    const projectDir = activeProjectDir.value;
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
+    const source = interviewAvatarStore.get(projectDir, context.mediaAssetId);
+    if (!source) throw new Error('请先一键导入店内采访视频');
+    const payload = buildInterviewVideoCandidatePayload(
+      source,
+      context.segmentIndex,
+      candidateIndex,
+    );
+    const key = getInterviewVideoCandidateStateKey(
+      projectDir,
+      context.mediaAssetId,
+      source.sourceTaskId,
+      context.segmentIndex,
+    );
+    const state = getOrCreateInterviewVideoCandidateState(key);
+    if (state.loading) return;
+    previousIndex = state.selectedIndex;
+    state.selectedIndex = payload.original_video_candidate_index;
+    const { subSegments } = getInterviewVideoCandidateData(
+      source,
+      context.segmentIndex,
+    );
+    const controller = new AbortController();
+    job = {
+      key, controller, state, projectDir,
+      mediaAssetId: context.mediaAssetId,
+      sourceTaskId: source.sourceTaskId,
+      processingKey: key,
+    };
+    interviewVideoCandidateControllers.set(key, job);
+    interviewVideoCandidateProcessingIds.add(key);
+    state.loading = true;
+    const assertCurrent = () => {
+      const current = interviewAvatarStore.get(projectDir, context.mediaAssetId);
+      if (activeProjectDir.value !== projectDir ||
+          current?.sourceTaskId !== source.sourceTaskId) controller.abort();
+      throwIfNarrationVideoAborted(controller.signal, '采访视频切片查询已取消');
+    };
+    const { completed } = await queryInterviewVideoCandidate(payload, {
+      defaultSubSegments: subSegments,
+      submit: submitNarrationVideoSubSegments,
+      getStatus: async (taskId, options) => {
+        const response = await getNarrationVideoSubSegmentsStatus(taskId, options);
+        console.log('[interview-video-candidate] status response:', response);
+        return response;
+      },
+      signal: controller.signal,
+    });
+    assertCurrent();
+    const completedResult = completed || {
+      msg: '使用默认视频切片',
+      code: 0,
+      data: {
+        status: 'completed',
+        source_task_id: payload.source_task_id,
+        segment_index: payload.segment_index,
+        original_video_candidate_index: 0,
+        sub_segments: subSegments,
+      },
+    };
+    let patch = buildInterviewVideoCandidateMediaPatch(
+      activeTemplateLocalInfo.value?.xmlContent,
+      context.mediaAssetId,
+      completedResult,
+      payload,
+    );
+    patch = await attachInterviewVideoDurations(patch, assertCurrent);
+    await persistInterviewMediaPatch(patch, projectDir, assertCurrent);
+    assertCurrent();
+    console.log('[interview-video-candidate] applied result:', completedResult);
+  } catch (error) {
+    if (job?.controller.signal.aborted || error?.name === 'AbortError') return;
+    if (job?.state) job.state.selectedIndex = previousIndex;
+    console.error('[interview-video-candidate] query failed:', error);
+    systemMessage.error(error?.message || '采访视频切片查询失败');
+  } finally {
+    if (job && interviewVideoCandidateControllers.get(job.key) === job) {
+      job.state.loading = false;
+      interviewVideoCandidateProcessingIds.delete(job.processingKey);
+      interviewVideoCandidateControllers.delete(job.key);
+    }
+  }
+}
+
 async function handleInterviewModeChange(mode) {
   if (!selectedVideoIsInterview.value || !['original', 'digital-avatar'].includes(mode)) return;
   let job;
@@ -5260,8 +5654,11 @@ async function handleInterviewModeChange(mode) {
     const projectDir = activeProjectDir.value;
     const projectId = String(activeBackendProjectId.value);
     const xml = activeTemplateLocalInfo.value?.xmlContent || '';
-    const assetId = selectedVideoAssetId.value;
-    const context = getInterviewAvatarContext(xml, assetId);
+    const assetId = selectedInterviewPrimaryVideo.value?.assetId || '';
+    const context = {
+      mediaAssetId: selectedInterviewMediaAssetId.value,
+      segmentIndex: selectedInterviewSegmentIndex.value,
+    };
     const source = interviewAvatarStore.get(projectDir, context.mediaAssetId);
     const state = source?.avatars[context.segmentIndex];
     if (activeProjectReadOnly.value) {
@@ -5297,6 +5694,7 @@ async function handleInterviewModeChange(mode) {
       );
       return;
     }
+    if (!assetId) throw new Error('当前主片段没有可用的视频子片段');
     const sourceSegment = importSegments.value.find(
       (segment) => segment.special && segment.sourceId === context.mediaAssetId,
     );
@@ -5400,28 +5798,32 @@ async function applyInterviewVideoResult(
 ) {
   let patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
   patch = await attachInterviewVideoDurations(patch, assertCurrent);
-  await projectAudioWriter.flush();
-  assertCurrent();
-  const writeResult = await invoke('update_project_interview_media', {
+  await persistInterviewMediaPatch(patch, projectDir, assertCurrent);
+  if (sourceTaskId) interviewAvatarStore.remember(projectDir, mediaAssetId, sourceTaskId, result);
+}
+
+async function persistInterviewMediaPatch(patch, projectDir, assertCurrent) {
+  const projectXml = await queueInterviewMediaWrite(
     projectDir,
-    patch,
-  });
-  const projectXml = typeof writeResult === 'string'
-    ? writeResult
-    : String(writeResult?.projectXml || '');
-  if (!projectXml) throw new Error('采访视频写入后未返回工程 XML');
-  if (typeof writeResult?.projectFileXml === 'string') {
-    activeProjectFileXmlContent.value = writeResult.projectFileXml;
-  }
-  assertCurrent();
-  stopNarrationAudioPreview();
-  stopNarrationTrackPlayback();
-  applyActiveProjectTemplateXml(projectXml);
-  hydrateProjectAudioVolumes();
-  await refreshInterviewVideoAssets(projectXml, projectDir);
+    assertCurrent,
+    async () => {
+      const writeResult = await invoke('update_project_interview_media', {
+        projectDir,
+        patch,
+      });
+      const updatedXml = typeof writeResult === 'string'
+        ? writeResult
+        : String(writeResult?.projectXml || '');
+      if (!updatedXml) throw new Error('采访视频写入后未返回工程 XML');
+      if (typeof writeResult?.projectFileXml === 'string') {
+        activeProjectFileXmlContent.value = writeResult.projectFileXml;
+      }
+      return updatedXml;
+    },
+  );
   refreshInvalidDurationVideoState();
   assertCurrent();
-  if (sourceTaskId) interviewAvatarStore.remember(projectDir, mediaAssetId, sourceTaskId, result);
+  return projectXml;
 }
 
 async function uploadSpecialMediaAsset(segment) {
@@ -5450,6 +5852,7 @@ async function uploadSpecialMediaAsset(segment) {
     assertCurrent();
     if (!filePath) return;
     cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
+    cancelInterviewVideoCandidateProcessing(projectDir, segment.sourceId);
     specialMediaAssetTranscodingIds.add(uploadKey);
     try {
       const templateResolution = activeTemplateResolution.value;
@@ -5635,10 +6038,14 @@ async function openReplaceFilePicker(segment, videoIndex) {
 // 选择素材后恢复其时间线状态，播放指针始终从 0 秒开始。
 function selectVideoForTimeline(video, styleName = '') {
   stopNarrationTrackPlayback();
-  const videoInfo =
+  let videoInfo =
     typeof video === 'string'
       ? { name: video, duration: selectedVideoDuration.value }
       : video;
+  if (videoInfo?.interviewMainSegment) {
+    videoInfo = videoInfo.subSegmentItems?.find((item) => !item.voiceOnly)
+      || videoInfo;
+  }
   const nextVideoKey = videoInfo.id || videoInfo.name;
   enqueueCurrentDirtyAssetVideo(nextVideoKey);
   invalidateBeautyPreview();
@@ -5654,6 +6061,15 @@ function selectVideoForTimeline(video, styleName = '') {
   selectedVideoOnlineOnly.value = Boolean(videoInfo.onlineOnly);
   selectedVideoSourceExpiresAt.value = Number(videoInfo.expiresAt) || 0;
   selectedVideoDownloadLoading.value = Boolean(videoInfo.downloadLoading);
+  selectedInterviewMediaAssetId.value = String(
+    videoInfo.interviewMediaAssetId || '',
+  );
+  selectedInterviewSegmentIndex.value = Number.isInteger(
+    videoInfo.interviewSegmentIndex,
+  ) ? videoInfo.interviewSegmentIndex : -1;
+  selectedInterviewMainSegmentKey.value = String(
+    videoInfo.interviewMainSegmentKey || '',
+  );
   pendingOnlineAssetAutoplayKey = '';
   playerCurrentTime.value = 0;
   timelinePlayheadTime.value = 0;
@@ -7864,7 +8280,13 @@ async function openDraftProject(projectId) {
     );
     activeTemplateIsNewborn.value = isNewbornTemplate;
   } catch (error) {
-    systemMessage.error(error?.message || '工程打开失败');
+    if (isProjectWorkspaceMissingError(error)) {
+      systemMessage.warning('本地工程已被删除');
+    } else {
+      systemMessage.error(
+        getProjectWorkspaceErrorMessage(error) || '工程打开失败',
+      );
+    }
   } finally {
     draftOpeningId.value = '';
   }
@@ -9795,6 +10217,7 @@ function parseMediaAssetText(match, index, parentGroup = null) {
     body.matchAll(/<segments\b([^>]*)>([\s\S]*?)<\/segments>/gi),
   ).map((segmentMatch) => {
     const segmentAttributes = segmentMatch[1] || '';
+    const segmentBody = segmentMatch[2] || '';
     const prompt = String(getAttributeValue(segmentAttributes, 'prompt') || '')
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
@@ -9806,6 +10229,19 @@ function parseMediaAssetText(match, index, parentGroup = null) {
       prompt,
       offset: Number(getAttributeValue(segmentAttributes, 'offset')) || 0,
       duration: Number(getAttributeValue(segmentAttributes, 'duration')) || 0,
+      subSegments: Array.from(
+        segmentBody.matchAll(/<subSegments\b([^>]*)\/?\s*>/gi),
+      ).map((subSegmentMatch) => {
+        const subAttributes = subSegmentMatch[1] || '';
+        return {
+          assetId: getAttributeValue(subAttributes, 'asset-id') || '',
+          start: Number(getAttributeValue(subAttributes, 'start')) || 0,
+          end: Number(getAttributeValue(subAttributes, 'end')) || 0,
+          voiceOnly:
+            getAttributeValue(subAttributes, 'voiceOnly').toLowerCase() ===
+            'true',
+        };
+      }),
     };
   });
   const segmentCount = segments.length;
@@ -10976,8 +11412,11 @@ onBeforeUnmount(() => {
                             class="flex items-center justify-between p-2 rounded bg-surface-container-lowest/50 border border-white/5 hover:border-electric-blue/40 transition-all cursor-pointer group"
                             :class="{
                               'is-selected':
-                                selectedVideoKey ===
-                                getVideoItemKey(style, video, videoIndex),
+                                style.special
+                                  ? selectedInterviewMainSegmentKey ===
+                                    getVideoItemKey(style, video, videoIndex)
+                                  : selectedVideoKey ===
+                                    getVideoItemKey(style, video, videoIndex),
                               'is-duration-invalid': isVideoDurationInvalid(
                                 style,
                                 video,
@@ -10999,7 +11438,7 @@ onBeforeUnmount(() => {
                           >
                             <div class="flex items-center gap-2 min-w-0">
                               <span
-                                v-if="style.videos.length >= 2"
+                                v-if="!style.special && style.videos.length >= 2"
                                 class="w-5 shrink-0 text-center text-[11px] font-bold text-on-surface-variant"
                               >
                                 {{ videoIndex + 1 }}
@@ -11277,6 +11716,13 @@ onBeforeUnmount(() => {
                 :interview-mode="selectedInterviewAvatarState.mode"
                 :interview-avatar-loading="selectedInterviewAvatarState.loading"
                 :interview-avatar-submitted="selectedInterviewAvatarState.submitted"
+                :interview-source-imported="selectedInterviewSourceImported"
+                :interview-video-candidates="selectedInterviewVideoCandidateState.options"
+                :interview-video-candidate-index="selectedInterviewVideoCandidateState.selectedIndex"
+                :interview-video-candidate-loading="
+                  selectedInterviewVideoCandidateState.loading || materialProcessingBusy
+                "
+                :interview-sub-segments="selectedInterviewSubSegmentOptions"
                 :source-refreshable="!selectedVideoIsInterview"
                 :source-expires-at="selectedVideoSourceExpiresAt"
                 :download-available="selectedVideoOnlineOnly"
@@ -11294,6 +11740,8 @@ onBeforeUnmount(() => {
                 @source-refresh-request="handleTransformerSourceRefreshRequest"
                 @download-request="downloadSelectedOnlineVideo"
                 @interview-mode-change="handleInterviewModeChange"
+                @interview-video-candidate-change="handleInterviewVideoCandidateChange"
+                @interview-sub-segment-select="handleInterviewSubSegmentSelect"
                 @error="handleTransformerError"
               >
                 <template #timeline>

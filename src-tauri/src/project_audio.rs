@@ -89,6 +89,8 @@ struct InterviewSegmentVolumeUpdate {
 #[serde(rename_all = "camelCase")]
 pub(super) struct InterviewMediaPatch {
     media_asset_id: String,
+    #[serde(default)]
+    segment_index: Option<usize>,
     updates: Vec<InterviewMediaUpdate>,
 }
 
@@ -707,10 +709,25 @@ fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String,
         .iter()
         .filter(|node| node.name == "segments")
         .collect();
-    let expected = segments
+    let target_segment_indexes: Vec<usize> = if let Some(segment_index) = patch.segment_index {
+        if segment_index >= segments.len() {
+            return Err("采访片段已变化，请重新选择".into());
+        }
+        if patch
+            .updates
+            .iter()
+            .any(|update| update.segment_index != segment_index)
+        {
+            return Err("采访切片结果与当前主片段不匹配".into());
+        }
+        vec![segment_index]
+    } else {
+        (0..segments.len()).collect()
+    };
+    let expected = target_segment_indexes
         .iter()
-        .map(|segment| {
-            segment
+        .map(|segment_index| {
+            segments[*segment_index]
                 .children
                 .iter()
                 .filter(|node| node.name == "subSegments")
@@ -783,7 +800,8 @@ fn patch_interview_xml(xml: &str, patch: &InterviewMediaPatch) -> Result<String,
         let updated = with_media_filepath(xml, target, voice_only, update.media_url.trim(), None)?;
         edits.push((target.range.clone(), updated));
     }
-    for segment in segments {
+    for segment_index in target_segment_indexes {
+        let segment = segments[segment_index];
         edits.push((
             segment.range.clone(),
             edit_opening_attrs(&xml[segment.range.clone()], &[], &["preview-mode"])?,
@@ -2048,6 +2066,23 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn interview_candidate_patch_updates_only_its_selected_main_segment() {
+        let mut patch = interview_patch("https://candidate.example.test");
+        patch.segment_index = Some(0);
+        patch.updates.retain(|update| update.segment_index == 0);
+        let updated = patch_interview_xml(INTERVIEW_XML, &patch).unwrap();
+        let first = segment_media(&updated, 0);
+        let second = segment_media(&updated, 1);
+        assert!(first
+            .iter()
+            .all(|(_, filepath, _)| filepath.contains("candidate.example.test")));
+        assert!(second.iter().all(|(_, filepath, _)| filepath.is_empty()));
+
+        patch.updates[0].segment_index = 1;
+        assert!(patch_interview_xml(INTERVIEW_XML, &patch).is_err());
     }
 
     #[test]

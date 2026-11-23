@@ -53,6 +53,26 @@ function close(id) {
               stroke-linejoin="round"
             />
           </svg>
+          <svg
+            v-else-if="item.type === 'warning'"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M10.3 4.2a2 2 0 0 1 3.4 0l7.1 12.3a2 2 0 0 1-1.7 3H4.9a2 2 0 0 1-1.7-3l7.1-12.3Z"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+            <path
+              d="M12 9v4"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            />
+            <circle cx="12" cy="16.5" r="1" fill="currentColor" />
+          </svg>
           <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle
               cx="12"
@@ -131,6 +151,11 @@ function close(id) {
   background: rgba(33, 11, 18, 0.94);
 }
 
+.message-item.is-warning {
+  border-color: rgba(245, 158, 11, 0.38);
+  background: rgba(35, 25, 8, 0.94);
+}
+
 .message-item.is-info {
   border-color: rgba(74, 142, 255, 0.28);
 }
@@ -150,6 +175,10 @@ function close(id) {
 
 .message-item.is-error .message-icon {
   color: #fb7185;
+}
+
+.message-item.is-warning .message-icon {
+  color: #f59e0b;
 }
 
 .message-icon svg,

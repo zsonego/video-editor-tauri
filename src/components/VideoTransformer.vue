@@ -37,6 +37,11 @@ const props = defineProps({
   interviewMode: { type: String, default: 'original' },
   interviewAvatarLoading: { type: Boolean, default: false },
   interviewAvatarSubmitted: { type: Boolean, default: false },
+  interviewSourceImported: { type: Boolean, default: false },
+  interviewVideoCandidates: { type: Array, default: () => [] },
+  interviewVideoCandidateIndex: { type: Number, default: 0 },
+  interviewVideoCandidateLoading: { type: Boolean, default: false },
+  interviewSubSegments: { type: Array, default: () => [] },
   sourceRefreshable: { type: Boolean, default: true },
   sourceExpiresAt: { type: Number, default: 0 },
   downloadAvailable: { type: Boolean, default: false },
@@ -58,6 +63,8 @@ const emit = defineEmits([
   'source-refresh-request',
   'download-request',
   'interview-mode-change',
+  'interview-video-candidate-change',
+  'interview-sub-segment-select',
 ]);
 const ONLINE_SOURCE_REFRESH_MARGIN_MS = 60 * 1000;
 
@@ -1090,6 +1097,17 @@ function handleInterviewTabKeydown(event) {
   event.currentTarget.querySelector(`[data-interview-mode="${value}"]`)?.focus();
 }
 
+function handleInterviewVideoCandidateChange(event) {
+  const candidateIndex = Number(event.target.value);
+  if (Number.isInteger(candidateIndex) && candidateIndex >= 0) {
+    emit('interview-video-candidate-change', candidateIndex);
+  }
+}
+
+function selectInterviewSubSegment(item) {
+  if (!item?.voiceOnly) emit('interview-sub-segment-select', item.id);
+}
+
 function handleWorkspaceTransitionEnd(event) {
   if (
     event.target === event.currentTarget &&
@@ -1544,7 +1562,65 @@ defineExpose({
               id="interview-properties"
               class="interview-property-rows"
             >
+              <label
+                v-if="interviewSourceImported && interviewVideoCandidates.length"
+                class="property-row interview-video-candidate-row"
+              >
+                <span class="property-label">主片段选择</span>
+                <select
+                  class="property-select"
+                  aria-label="采访主片段选择"
+                  :value="interviewVideoCandidateIndex"
+                  :disabled="interviewVideoCandidateLoading"
+                  :aria-busy="interviewVideoCandidateLoading || undefined"
+                  @change="handleInterviewVideoCandidateChange"
+                >
+                  <option
+                    v-for="candidate in interviewVideoCandidates"
+                    :key="candidate.index"
+                    :value="candidate.index"
+                  >
+                    {{ candidate.label }}
+                  </option>
+                </select>
+              </label>
               <div
+                v-if="interviewSubSegments.length"
+                class="interview-sub-segment-section"
+              >
+                <div class="interview-sub-segment-title">子片段</div>
+                <div class="interview-sub-segment-list">
+                  <button
+                    v-for="item in interviewSubSegments"
+                    :key="item.id"
+                    class="interview-sub-segment-item"
+                    :class="{
+                      'is-selected': item.selected,
+                      'is-audio': item.voiceOnly,
+                    }"
+                    type="button"
+                    :disabled="item.voiceOnly"
+                    :aria-label="`${item.label}，${item.voiceOnly ? '音频' : '视频'}`"
+                    @click="selectInterviewSubSegment(item)"
+                  >
+                    <svg
+                      v-if="item.voiceOnly"
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                    >
+                      <path d="M7 5v10m0-7 7-2v7M7 8l7-2m-9 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm7-2a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z" />
+                    </svg>
+                    <svg v-else aria-hidden="true" viewBox="0 0 20 20">
+                      <rect x="3" y="5" width="10" height="10" rx="2" />
+                      <path d="m13 9 4-2v6l-4-2Z" />
+                    </svg>
+                    <span>{{ item.label }}</span>
+                    <small>{{ item.voiceOnly ? '音频' : '视频' }}</small>
+                  </button>
+                </div>
+              </div>
+              <div
+                v-if="interviewSourceImported"
                 class="interview-preview-tabs"
                 role="tablist"
                 aria-label="店内采访预览模式"
@@ -1582,7 +1658,7 @@ defineExpose({
               </div>
               <div
                 v-for="tab in INTERVIEW_PREVIEW_TABS"
-                v-show="interviewPreviewMode === tab.value"
+                v-show="interviewSourceImported && interviewPreviewMode === tab.value"
                 :id="`interview-panel-${tab.value}`"
                 :key="tab.value"
                 role="tabpanel"
@@ -2498,6 +2574,66 @@ defineExpose({
   background: #191919;
 }
 
+.interview-sub-segment-section {
+  margin: 8px 0;
+}
+
+.interview-sub-segment-title {
+  margin-bottom: 5px;
+  color: #a8a8a8;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.interview-sub-segment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interview-sub-segment-item {
+  display: grid;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 7px;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #3b3b3b;
+  border-radius: 3px;
+  color: #d7d7d7;
+  background: #171717;
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.interview-sub-segment-item:hover:not(:disabled),
+.interview-sub-segment-item.is-selected {
+  border-color: #4a8eff;
+  background: #202b3d;
+}
+
+.interview-sub-segment-item:disabled {
+  color: #aaa;
+  cursor: default;
+}
+
+.interview-sub-segment-item svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+.interview-sub-segment-item small {
+  color: #888;
+  font-size: 9px;
+}
+
 .interview-preview-tab {
   display: flex;
   align-items: center;
@@ -2541,6 +2677,10 @@ defineExpose({
 .interview-preview-tab:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.interview-video-candidate-row {
+  margin-bottom: 8px;
 }
 
 .interview-avatar-spinner {

@@ -30,6 +30,22 @@ export function getNarrationVideoStatus(taskId, { signal } = {}) {
   });
 }
 
+export function submitNarrationVideoSubSegments(data, { signal } = {}) {
+  return request('/api/narration/video/sub-segments/submit', {
+    method: 'POST',
+    data,
+    signal,
+  });
+}
+
+export function getNarrationVideoSubSegmentsStatus(taskId, { signal } = {}) {
+  return request('/api/narration/video/sub-segments/status', {
+    method: 'GET',
+    data: { taskId: String(taskId) },
+    signal,
+  });
+}
+
 export function submitNarrationAvatar(data, { signal } = {}) {
   return request('/api/narration/avatar-submit', {
     method: 'POST',

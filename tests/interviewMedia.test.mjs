@@ -329,7 +329,7 @@ function workspace({
     'createTemplateAssetVideo', 'initializeDefaultTemplateAssets', 'refreshInterviewVideoAssets',
     'syncDownloadedInterviewAssetIds',
     'resolveTemplateVideoSource', 'findTemplateVideoByKey', 'attachInterviewVideoDurations',
-    'applyInterviewVideoResult',
+    'applyInterviewVideoResult', 'persistInterviewMediaPatch',
     'downloadSelectedOnlineVideo', 'prepareCurrentProjectMedia', 'queueInterviewMediaWrite',
     'parseTemplateSegments', 'parseMediaAssetElement', 'parseTemplateSegmentsFromText',
     'parseMediaAssetText', 'parseAssetTags', 'getElementText', 'getAttributeValue',
@@ -351,7 +351,10 @@ function workspace({
 test('completed results save to the captured project and immediately expose interview audio and online videos', async () => {
   const h = workspace();
   await h.initializeDefaultTemplateAssets();
-  assert.equal(h.importSegments.value[1].videos.length, 0);
+  assert.deepEqual(
+    Array.from(h.importSegments.value[1].videos, (video) => video.name),
+    ['主片段1', '主片段2'],
+  );
   assert.equal(h.narrationTimelineClips.value.length, 4);
   await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
   assert.equal(h.writes[0].command, 'update_project_interview_media');
@@ -402,6 +405,16 @@ test('template placeholder interview videos are visible before one-click import 
     ['asset://template/assets/DN001.mp4', 'asset://template/assets/DN002.mp4'],
   );
   assert.equal(placeholders.every((video) => !video.generatedInterview), true);
+  assert.deepEqual(
+    Array.from(placeholders[0].subSegmentItems, (item) => ({
+      name: item.name,
+      voiceOnly: item.voiceOnly,
+    })),
+    [
+      { name: '子片段1', voiceOnly: true },
+      { name: '子片段2', voiceOnly: false },
+    ],
+  );
   assert.equal(h.writes.length, 0);
 
   await h.applyInterviewVideoResult(response, 'same', placeholderXml, '/project/666', () => {});
@@ -415,6 +428,35 @@ test('template placeholder interview videos are visible before one-click import 
     ],
   );
   assert.equal(completed.every((video) => video.generatedInterview), true);
+});
+
+test('a single XML segments entry is named main segment without a number', async () => {
+  const h = workspace({
+    content: `<template id="test"><media-asset special="true" id="only" name="采访">
+      <segments duration="1000" offset="0"><subSegments asset-id="only-video" start="0" end="1000" voiceOnly="false" /></segments>
+      <default-asset><asset id="only-video" filepath="template/assets/only.mp4" /></default-asset>
+    </media-asset></template>`,
+  });
+  await h.initializeDefaultTemplateAssets();
+  const special = h.importSegments.value.find((segment) => segment.special);
+  assert.deepEqual(Array.from(special.videos, (video) => video.name), ['主片段']);
+  assert.equal(special.videos[0].subSegmentItems[0].name, '子片段');
+});
+
+test('clicking a main segment previews its first video child and skips earlier audio children', () => {
+  const selected = [];
+  const handleClick = runInNewContext(
+    `${functionCode('handleMaterialVideoItemClick')}\nhandleMaterialVideoItemClick`,
+    {
+      isMaterialSlotProcessing: () => false,
+      selectVideoForTimeline: (video) => selected.push(video),
+    },
+  );
+  const audio = { id: 'audio', voiceOnly: true };
+  const video = { id: 'video', voiceOnly: false };
+  const main = { interviewMainSegment: true, subSegmentItems: [audio, video] };
+  handleClick({ special: true, name: '采访' }, main, 0);
+  assert.equal(selected[0], video);
 });
 
 test('the exact taskId from video-submit is retained after a successful result write for avatar generation', async () => {
@@ -434,7 +476,8 @@ test('reopening a filled interview project restores its audio and video without 
 test('the existing download action localizes an interview video in this project, never the template bucket', async () => {
   const h = workspace({ content: filledXml, existingAssetIds: [], invoke: async () => localXml });
   await h.initializeDefaultTemplateAssets();
-  h.selectedVideoKey.value = 'interview-v1';
+  h.selectedVideoKey.value = h.importSegments.value[1].videos[0]
+    .subSegmentItems.find((item) => !item.voiceOnly).id;
   h.selectedVideoSource.value = response.data.segments[0].sub_segments[1].media_url;
   h.selectedVideoOnlineOnly.value = true;
   await h.downloadSelectedOnlineVideo();
@@ -529,7 +572,8 @@ test('preview/export waits for a queued interview mode write and its refresh bef
 test('failed media downloads leave online sources intact, restore the button and stop composition preparation', async () => {
   const h = workspace({ content: filledXml, invoke: async () => { throw new Error('download failed'); } });
   await h.initializeDefaultTemplateAssets();
-  h.selectedVideoKey.value = 'interview-v1';
+  h.selectedVideoKey.value = h.importSegments.value[1].videos[0]
+    .subSegmentItems.find((item) => !item.voiceOnly).id;
   await h.downloadSelectedOnlineVideo();
   assert.deepEqual(h.errors, ['download failed']);
   assert.equal(h.selectedVideoDownloadLoading.value, false);

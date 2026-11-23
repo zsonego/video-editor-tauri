@@ -2523,7 +2523,7 @@ fn ensure_aicut_output_dir() -> Result<PathBuf, String> {
     Ok(output_dir)
 }
 
-const INTERVIEW_TRANSCODE_BIT_RATE: u64 = 8_000_000;
+const INTERVIEW_TRANSCODE_BIT_RATE: u64 = 16_000_000;
 const INTERVIEW_TRANSCODE_CACHE_SCHEMA_VERSION: u32 = 1;
 const INTERVIEW_TRANSCODE_CACHE_FILE: &str = "transcode-cache.json";
 
@@ -11402,11 +11402,11 @@ mod tests {
         assert_eq!(output.parent(), Some(output_dir.as_path()));
         assert_eq!(
             interview_transcode_params(1920, 1080).unwrap(),
-            r#"{"width":1920,"height":1080,"bit_rate":8000000}"#
+            r#"{"width":1920,"height":1080,"bit_rate":16000000}"#
         );
         assert_eq!(
             interview_transcode_params(1080, 1920).unwrap(),
-            r#"{"width":1080,"height":1920,"bit_rate":8000000}"#
+            r#"{"width":1080,"height":1920,"bit_rate":16000000}"#
         );
         assert!(interview_transcode_params(1280, 720).is_err());
     }

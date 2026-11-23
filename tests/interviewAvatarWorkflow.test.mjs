@@ -143,6 +143,13 @@ function harness({
     console: { log: (...args) => logs.push(args), error: (...args) => consoleErrors.push(args) },
     systemMessage: { error: (message) => errors.push(message), info: (message) => infos.push(message) },
   };
+  context.selectedInterviewMediaAssetId = ref('interview');
+  context.selectedInterviewSegmentIndex = computed(() =>
+    context.selectedVideoAssetId.value === 'video-second' ? 1 : 0,
+  );
+  context.selectedInterviewPrimaryVideo = computed(() => ({
+    assetId: context.selectedVideoAssetId.value,
+  }));
   const submissions = [];
   const signals = [];
   const statusCalls = [];
@@ -210,6 +217,7 @@ function harness({
   const bindings = runInNewContext(`
     const interviewAvatarControllers = new Map();
     const interviewAvatarProcessingIds = reactive(new Set());
+    const interviewVideoCandidateProcessingIds = reactive(new Set());
     const specialMediaAssetUploadIds = reactive(new Set());
     const materialImportRunning = ref(false);
     const materialProcessingBusy = ${bindingCode('materialProcessingBusy')};

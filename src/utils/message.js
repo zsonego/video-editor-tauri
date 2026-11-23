@@ -43,6 +43,9 @@ export const systemMessage = {
   error(message, options) {
     return push("error", message, options);
   },
+  warning(message, options) {
+    return push("warning", message, options);
+  },
   info(message, options) {
     return push("info", message, options);
   },

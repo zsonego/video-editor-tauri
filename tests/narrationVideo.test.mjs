@@ -134,7 +134,10 @@ test('video APIs use POST submit and GET status with taskId query parameters', a
   const calls = [];
   const apiSource = readFileSync(new URL('../src/api/narration.js', import.meta.url), 'utf8')
     .replace(/^import[^\n]*\n/gm, '').replaceAll('export function ', 'function ');
-  const api = runInNewContext(`${apiSource}\n({ submitNarrationVideo, getNarrationVideoStatus });`, {
+  const api = runInNewContext(`${apiSource}\n({
+    submitNarrationVideo, getNarrationVideoStatus,
+    submitNarrationVideoSubSegments, getNarrationVideoSubSegmentsStatus,
+  });`, {
     request: async (path, options) => { calls.push({ path, options }); return {}; },
     URLSearchParams,
   });
@@ -142,6 +145,15 @@ test('video APIs use POST submit and GET status with taskId query parameters', a
   const payload = { projectId: 666, videoUrl: 'https://example.test/video.mp4', segments: [] };
   await api.submitNarrationVideo(payload, { signal: controller.signal });
   await api.getNarrationVideoStatus('task-123', { signal: controller.signal });
+  const candidatePayload = {
+    source_task_id: 'source-task',
+    segment_index: 1,
+    original_video_candidate_index: 2,
+  };
+  await api.submitNarrationVideoSubSegments(candidatePayload, { signal: controller.signal });
+  await api.getNarrationVideoSubSegmentsStatus('candidate-task', {
+    signal: controller.signal,
+  });
   assert.equal(calls[0].path, '/api/narration/video-submit');
   assert.equal(calls[0].options.method, 'POST');
   assert.equal(calls[0].options.data, payload);
@@ -149,4 +161,11 @@ test('video APIs use POST submit and GET status with taskId query parameters', a
   assert.equal(calls[1].options.method, 'GET');
   assert.equal(calls[1].options.data.taskId, 'task-123');
   assert.equal(calls[1].options.signal, controller.signal);
+  assert.equal(calls[2].path, '/api/narration/video/sub-segments/submit');
+  assert.equal(calls[2].options.method, 'POST');
+  assert.equal(calls[2].options.data, candidatePayload);
+  assert.equal(calls[3].path, '/api/narration/video/sub-segments/status');
+  assert.equal(calls[3].options.method, 'GET');
+  assert.equal(calls[3].options.data.taskId, 'candidate-task');
+  assert.equal(calls[3].options.signal, controller.signal);
 });

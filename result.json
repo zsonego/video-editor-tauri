@@ -546,502 +546,477 @@
         ],
         "cache_hit": false,
         "current_stage": "completed",
-        "elapsed_ms": 1208518,
+        "elapsed_ms": 1523104,
         "estimated_remaining_ms": 0,
-        "estimated_total_ms": 1208518,
+        "estimated_total_ms": 1523104,
         "original_videos": [
             {
                 "video_text": "呃，我们家轩仔，我觉得他是一个活泼又可爱又调皮的孩子。他有一般孩子的调皮的韧性，也有嗯很温暖的一面",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A32Z%2F86400%2Fhost%2F77865398043471f813ae0e53e1380d1b82c7e46f7c76c20bfe52da4c86e57538"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A02Z%2F86400%2Fhost%2Fc5d9430f1986cddf8fcd0856634e7c37cf4f00ea9ce46bdf08081e092898959b"
             },
             {
                 "video_text": "怎么来讲呢？我觉得他更像一个很难，他会跟我说很多情话就是我最爱你。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A37Z%2F86400%2Fhost%2F71d4cfadffcf110a61152487ad1a8f4741cae426ed86d8ab0d876b9062d73a4b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A08Z%2F86400%2Fhost%2F98aaad6df6f0c4d564998966e692bac14412cc0a8b0d7740ba8ee6bc1b15c66c"
             },
             {
                 "video_text": "我比爸爸还要爱你，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A39Z%2F86400%2Fhost%2F45cef928bc0f33a3f62c9ec16eac1e72a7f142061aaed3b075dd330eead7df0b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A12Z%2F86400%2Fhost%2F3381304a9fbf597adcc4037e268061d8b7c716a17ebd3122efee737b98e87f32"
             },
             {
                 "video_text": "呃，不管你怎么骂我。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_3.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A42Z%2F86400%2Fhost%2F8fdfd48e908edafb113294234652b65ad90ec24b6fcabee9fc11dbd675b6f3f3"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_3.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A17Z%2F86400%2Fhost%2F5568df65a367322ac4226605aca58970cd2f78ef1531787342cc8cb2b7cdf3cf"
             },
             {
                 "video_text": "但是你在我心中，我永远最爱你，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_4.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A45Z%2F86400%2Fhost%2F128dfb1883f564884ec94d9cf317d4b3fb46c897869426df7eacb975dc8365dd"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_4.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A23Z%2F86400%2Fhost%2F547c6ad0f708f393bc2cce2e7148b2a240aea99214fed56df4961075b55a2fb8"
             },
             {
                 "video_text": "我觉得他在我心里的形象是一个暖男。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_5.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A49Z%2F86400%2Fhost%2F81f87a1aabdd4e63fc6c9f380937be044f8d4abb779982c0e094292561970ae4"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_5.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A29Z%2F86400%2Fhost%2F7c64fa7cf7a1aa7aa2cb1c886bab04fb96258464a12c974cc64225eb44cf857c"
             },
             {
                 "video_text": "陪伴孩子。这几年我觉得我和我的孩子在共同的进步",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_6.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A50%3A52Z%2F86400%2Fhost%2Feac04d19c3cec0791370a58596b2b7094457050bcaa574c103eb8fcd16de7164"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_6.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A34Z%2F86400%2Fhost%2F404751c0b8ca51a20153e9212ff09805aff635b2186ad31ef0285ce0c86a45b8"
             },
             {
                 "video_text": "嗯，怎么讲呢？就从前几天一件很小的事情吧，他们幼儿园有那个跳绳比赛最开始他是从不会跳绳到能跳几个绳，到1min能跳150 几个省，中途他会想到放弃，他会给自己找目标，告诉我，他在班上规标的目标是谁，他要干过他，但我知道这个目标很遥远。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_7.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A01Z%2F86400%2Fhost%2F1f15a7fddcc6944258ce2af4db76ed285e16b2f3f2b89676a3f9ce39e0071cfc"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_7.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A45Z%2F86400%2Fhost%2F05e989539a0e7dc554a3f2f4afd4eb7db304f0d4615364fc85ebdd9c5e5b7e50"
             },
             {
                 "video_text": "他通过自己的努力几乎是能达到了。我觉得他很欣慰，他的韧性是让我看到了，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_8.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A05Z%2F86400%2Fhost%2F16d4c1b3329b87700235ee2af6d5f3b3ad99add7538054abd62d7189cb04658f"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_8.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A50Z%2F86400%2Fhost%2F78555291876f324668e69eb4984e8b559d8b2fe7898694591a4ee7abaf9468be"
             },
             {
                 "video_text": "自信的他",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_9.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A08Z%2F86400%2Fhost%2Ff96bcca9abf7d6f0a1ed27113f3c7dacf35a0689fc17dabd6557403f644951f6"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_9.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A42%3A53Z%2F86400%2Fhost%2F96b584abcd49e8a7f974197784034cdbbbeac92a3d2c9abda8f9a675276da46d"
             },
             {
                 "video_text": "嗯，这几年我们共同成长的方式是我觉得我以前是一个很暴躁的妈妈，我经常会骂她，嗯，甚至有时候我发脾气的时候会打她。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_10.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A13Z%2F86400%2Fhost%2Fed52aeeb2b7960a0a6f32f1c352ab956791aef46f48734746418837ca9de54c7"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_10.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A00Z%2F86400%2Fhost%2F1a09960e710992ea338bac371ea164b737187b8bc0dd39b8d504e394266fe9d7"
             },
             {
                 "video_text": "但是这几年我感觉，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_11.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A16Z%2F86400%2Fhost%2Ffba46ba50b6023d1eb175d85570abbba4138101796b2a3f7390d806bbb408a1c"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_11.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A05Z%2F86400%2Fhost%2Fa79ca1503a0cdddb223b453be81a2d2d9ca6ae6c85f13188f2e92b2b79223830"
             },
             {
                 "video_text": "我每次要生气的时候，他会告诉我，妈妈，你不是说了你不会发脾气吗",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_12.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A19Z%2F86400%2Fhost%2F38cb3852814dd5cdfd4b9dae5acf0630caa485d422e905400d82c755bd737066"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_12.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A09Z%2F86400%2Fhost%2Fa3f6929e37582dbf34cf272e7ed66e2873ab83e57939f4e21b0542f6071aba6a"
             },
             {
                 "video_text": "我感觉我真的会有所好转。所以我觉得孩子的努力进步也会投射到我自己身上？",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_13.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A24Z%2F86400%2Fhost%2Fc87d6be82526d4d51ba988c64beadc59910542e089be85ccf457ba42b47bf6b0"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_13.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A15Z%2F86400%2Fhost%2F76c546418b468b0274a5208221ccb434eab93d673433abf0e380b205df841d8e"
             },
             {
                 "video_text": "他想学英语，我想跟我慧，跟他一起学。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_14.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A27Z%2F86400%2Fhost%2F5db796b0a222af44b5e4b3d8873cd0d7eb6ded16e091e1e653edd4ad68984bda"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_14.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A19Z%2F86400%2Fhost%2F39b5b5cf04374d42faa4d56940e17ccdd78b2de45509e1730cd1fc5afdc9b93e"
             },
             {
                 "video_text": "呃，也就是说",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_15.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A30Z%2F86400%2Fhost%2F3c338cd661ccf969e777e15554d9a9aa8ac71fa8e22b43fa4b62d9b817664875"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_15.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A23Z%2F86400%2Fhost%2F2ef4d287578cbf95eb85c5571c95ba6c99b7e25df16f2a2c337f67640cb4f37a"
             },
             {
                 "video_text": "我觉得生了孩子他在改变我",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_16.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A33Z%2F86400%2Fhost%2F0b71154fb55200e30e7a29a169f228d1b735824f1746d66f4b947093d16917a4"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_16.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A26Z%2F86400%2Fhost%2Ff18b89d858e8df36481d884b098674de328bbe42dc2ace1c6ac8fc15e0f9e5ae"
             },
             {
                 "video_text": "而不是我在改变他，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_17.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A36Z%2F86400%2Fhost%2F76736c3ab6e82eef5d4ab7b58b0c38e58231892adcd879be707dae0bd900b828"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_17.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A29Z%2F86400%2Fhost%2Fea24da867cbec68a11d8cc454d600238301713fe3cd3729199c4d45c4e1368be"
             },
             {
                 "video_text": "公里",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_18.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A38Z%2F86400%2Fhost%2Fe1caff35575d723c5144412f2a5821b2917a2b61f5dafe344173d41c3ec5ed35"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_18.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A32Z%2F86400%2Fhost%2F7db61bfd97937fa18ad08b5e891694f21a4bedf511634e2ed050a80ff6a9ab1b"
             },
             {
                 "video_text": "我觉得我们家衰仔的闪光点，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_19.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A41Z%2F86400%2Fhost%2Fccdf4127185b4638143a655c68cbd1b7fe03b4d80bfe75c95b7409cc98596383"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_19.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A35Z%2F86400%2Fhost%2F1beb6b19f2fd0f45f09f58eaabb845fd23581ee6cda33bac2b48f6d36acbb80c"
             },
             {
                 "video_text": "就是",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_20.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A44Z%2F86400%2Fhost%2F68c23462cb11dc7dc9769584bb38f8a59a73704d542cc6d24105b96d4a020d4e"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_20.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A38Z%2F86400%2Fhost%2Faeaa07a7b3619185767837d9c6884e1d139938a44e843678a545998f6f5e487a"
             },
             {
                 "video_text": "我想要",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_21.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A46Z%2F86400%2Fhost%2Fc0198baea9c2a2327c68cde2bf8504e802d058e374ef314f68c07b24787254f5"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_21.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A41Z%2F86400%2Fhost%2Fc0221316049bfb306cf22241da6558e3f5236f288195d9a68c5b4d7f8b7c703f"
             },
             {
                 "video_text": "对科学豆是他",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_22.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A49Z%2F86400%2Fhost%2F4bbe73d433055884d5fd171662ce5de0ed61cdc4a02cb71f2048ffa5494516ba"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_22.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A44Z%2F86400%2Fhost%2F10d8e7921279ca8ee028fd559994c297e128fd73179394381105a909b54ca461"
             },
             {
                 "video_text": "我不是个意思，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_23.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A52Z%2F86400%2Fhost%2F62e67db44ca9d62e71082718476481a1a11ff2895bd1909cc5435897fe132dcb"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_23.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A46Z%2F86400%2Fhost%2Ffb5470650982891173be2464a6712c141085633a5f5250d939b060bfbf66a454"
             },
             {
                 "video_text": "我是我们家炫仔的闪光点，可能就是他不服输的精神，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_24.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A55Z%2F86400%2Fhost%2Fb5f9ecb1d74bddd8e6e4c164b49b473196c1eeaee0382d0f109c1b690950eceb"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_24.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A50Z%2F86400%2Fhost%2F71b103d6fbe8af196d3d7070fb1e2480a85152e8350412e8ce9aa671e76aa817"
             },
             {
                 "video_text": "嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_25.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A51%3A58Z%2F86400%2Fhost%2Fae3d95577bc4255c9bf95e725960aa717e557d85b239f1542157310c33c6842f"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_25.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A53Z%2F86400%2Fhost%2F043cee6eb8f6581c2346aaa5180403c12e0a042dca374d68bc608d68b572c49d"
             },
             {
                 "video_text": "就举个例吧，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_26.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A00Z%2F86400%2Fhost%2F2da4d1b1b9a62ed0e369d94007a87b34a2b4c05156f01ef2df377ed8ba6d0e05"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_26.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A55Z%2F86400%2Fhost%2Fd698ecac8932b52f743da31e4498c32b09a05338de57322e8fb8cbb76b59e0f9"
             },
             {
                 "video_text": "有一次，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_27.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A03Z%2F86400%2Fhost%2Fab44a8e446e33bda6b0895d2fc54e543b41e690c7c98f724e51206439d20c590"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_27.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A43%3A57Z%2F86400%2Fhost%2Fbaac3c87c465c3050d15dd48d49af308ec321791a150892b503235f331b840d4"
             },
             {
                 "video_text": "他早上跟我讲，妈妈今天回来我会给你拍1000 个篮球",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_28.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A06Z%2F86400%2Fhost%2F807826d7922b9fe3194a484b14f87563a6f79281eeef628bf17bdae0e2428860"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_28.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A01Z%2F86400%2Fhost%2F91531306434293a258cfd602f317e60edfd389a4f51a8ef8446d623533b149bd"
             },
             {
                 "video_text": "我不信，因为我觉得他根本没办法完成，他连球都不怎么会拍，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_29.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A10Z%2F86400%2Fhost%2Fcb20b9f89b867cacd41df396636b36b5a8ab5ea6cee35fb2cb8d20eef8ea2dd1"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_29.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A05Z%2F86400%2Fhost%2F21a089a014cbb234d2db43f1171fcbd99369a9e6447b9ba21f4c37d23c2e0fd0"
             },
             {
                 "video_text": "然后晚上我回到家的时候，他拉着我说，妈妈跟着我练球吧，你帮我数数。那时我工作玩的很累，我不想帮他数，他在外面哭了。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_30.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A15Z%2F86400%2Fhost%2Fc0d4ba3ea0c783f1d616484068583ab91c088e07c5fd84686a8f54d176b4a9b6"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_30.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A10Z%2F86400%2Fhost%2F83e61d6f8298b4cfda83d9eadbe5716980d4ca6cd3e7d58ece6a02fa1ea432bd"
             },
             {
                 "video_text": "嗯，我就在客厅陪他一起练习，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_31.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A18Z%2F86400%2Fhost%2Fbb1e0f1d22fd369155ede88d4423ea652d4baba3a1346fe30822b407b974d881"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_31.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A14Z%2F86400%2Fhost%2Fd3829a6a4823242b2e8551f67b6dd2ec89810b7bc2d3c68126a2d192703fdd2a"
             },
             {
                 "video_text": "他完成了1200 多个，当时我真的是哭了，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_32.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A21Z%2F86400%2Fhost%2F6bf3fa8a909d828aede08a815cbcc3137911ae5b6e36a0301a84d4e1b75f40ea"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_32.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A18Z%2F86400%2Fhost%2Fa68b7790892dcf273b6b68e8f30888da3d469b0c8248674eebb68e9fb7eb7ea4"
             },
             {
                 "video_text": "因为我觉得，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_33.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A24Z%2F86400%2Fhost%2F62cd13ac10062b774139d1a661e6aef2b355261d22d07c81d070c51585314182"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_33.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A20Z%2F86400%2Fhost%2F19694a701265d304e20e4770640a521297276261668852f86eea4b910bbfafb1"
             },
             {
                 "video_text": "他的韧性",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_34.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A27Z%2F86400%2Fhost%2F74a5d06865d82245db661a66052e2c204aaeecd191e8785e4d3ad922e051929a"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_34.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A23Z%2F86400%2Fhost%2F3fc44e995bfb6646811f79f6182738620c402b7b16b5b4504a1e018c32b8e3f6"
             },
             {
                 "video_text": "让我",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_35.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A29Z%2F86400%2Fhost%2F3a5f2fedd40c4b93bcc972d9d4f864f11b170a0e9a7bdadb079a8b49f73d8233"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_35.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A25Z%2F86400%2Fhost%2F0b67f70ab41b508352d3d11254a937fb2b4ffde1abfb9686e262dec4b433afbd"
             },
             {
                 "video_text": "真的很佩服",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_36.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A32Z%2F86400%2Fhost%2F68b7177264750f1b8311b0fec7ba94ab11d6869d523a63b091ce104df47ffa36"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_36.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A28Z%2F86400%2Fhost%2Fbc1a027cf6ecaa23aeadf4fb4800c2c9f2ba58b6adf0749f195811a661cc3cd4"
             },
             {
                 "video_text": "就是他会为给自己找目标然后去完成的，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_37.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A35Z%2F86400%2Fhost%2F584a7c1833cb64e9ff4059e8b12abfcb0bd5ba23e82067aab7fcf3b2d38badf7"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_37.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A32Z%2F86400%2Fhost%2Fc621c9f217cf6882a637b374138ac70f56b6b218441ea2293a02511d580fabf7"
             },
             {
                 "video_text": "我了嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_38.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A38Z%2F86400%2Fhost%2F16ad7d0c9492d236358120e7db02cd4739946ed7448234b042735e5e52131087"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_38.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A35Z%2F86400%2Fhost%2Ff857c2fc9c773980472a650dbb93a398f14ffe261bebaab2bc94e76e1e0fed08"
             },
             {
                 "video_text": "我觉得陪伴这个年龄段最重要的事情，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_39.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A41Z%2F86400%2Fhost%2F51194c60db6bc84d4bbbe23cc36f34b4a47cde35a25d3c6debde6f15c1873a18"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_39.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A38Z%2F86400%2Fhost%2F6f31ddfca2de29482fdb1e9975fae1cb788e18aad7bdee658499620bfc0bbe8b"
             },
             {
                 "video_text": "嗯，我觉得这个阶段的孩子更多的是。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_40.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A45Z%2F86400%2Fhost%2F601ad61acbb87de8ebf7ae3ccf4e6083326e80ba5cdc8f99d26137a0b926880a"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_40.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A42Z%2F86400%2Fhost%2Fc345e6fc60c8e5880bf91f67324b75960acd6f1aaa3fc527dd1d5b0c6c6a7b82"
             },
             {
                 "video_text": "给他拉更多的精致时光",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_41.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A48Z%2F86400%2Fhost%2Fd268c2c3fe0b93a6df62e4c1a6cd1557224db851cfa0bc6e830c3c690b6e47fd"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_41.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A45Z%2F86400%2Fhost%2F1c1ccccb2584c1cb702c35bbadaf8813c0490aa731b880d183235ad80572f5a1"
             },
             {
                 "video_text": "陪他一起做他自己喜欢的事情，然后参与他，然后鼓励他，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_42.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A52Z%2F86400%2Fhost%2Fd084ae5cc607f2caf97373ee22632350f4692a78de5a3a3beab8cf475dcc21d8"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_42.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A49Z%2F86400%2Fhost%2F955c48822b68e5f276bb09e7720e1e5b028463baf031d4354444786ef5b83566"
             },
             {
                 "video_text": "认可他，赞美他，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_43.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A55Z%2F86400%2Fhost%2F501ef14f9bd71dc702687347dd080d3434ec737c1c7f3736876be954e0118900"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_43.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A52Z%2F86400%2Fhost%2F3e6a369543e54350d407ccb43b63effc15b70cdf490d5a8d6db4ad09ade73148"
             },
             {
                 "video_text": "是孩子最想要的，因为每个孩子都希望得到爸爸妈妈的肯定",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_44.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A52%3A58Z%2F86400%2Fhost%2F62ac99b590ca61abd040b38507d19cd7f6806f78413952796e4eb5ea5f0973a9"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_44.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A56Z%2F86400%2Fhost%2Fd6d86eabdeb444e94478615719f0619065641c857b87df7ff3375d8b5eeabdef"
             },
             {
                 "video_text": "对孩子的聪明嘴巴是虚空的，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_45.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A01Z%2F86400%2Fhost%2F97e9deb6cf20bb0d3843fe09d58c578858469a8375f9f3cb467dff237dcf626d"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_45.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A44%3A59Z%2F86400%2Fhost%2F71da0f542866b22511c07a2567e009394cda311e1b811aa88d352c6a0debeb5c"
             },
             {
                 "video_text": "嗯，好，那这样。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_46.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A04Z%2F86400%2Fhost%2F49238d579db8ce24e9cdf1ccfb7b8ba110c77efbf861d7538aca2e80a5578d3c"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_46.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A02Z%2F86400%2Fhost%2Fcb3fea9696fcbcbbfd2741d7269baee4585d456ccee296d320a4a6427fb9fdb2"
             },
             {
                 "video_text": "我觉得对轩仔，我对他童年的驱许，可能像主公妈妈一般，希望她快乐无忧无虑。但是",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_47.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A09Z%2F86400%2Fhost%2F9a57961c6e62ded1b3b51cdf82c074de53948fd82c1693ce21ce9aa719e4f541"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_47.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A08Z%2F86400%2Fhost%2F267c0ee65913bdb21004d8e7abc8d0ecc5eec52bd406502407a1906eb8c532e0"
             },
             {
                 "video_text": "往往我们却忘了",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_48.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A12Z%2F86400%2Fhost%2Fa60a641c4e0c3ba137b9cb5aa57dd83378c8f82e0c99db3cd20f593fe18309ce"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_48.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A10Z%2F86400%2Fhost%2Fb69af5ba5b381a8f3491b6685bb54b81d3d07884bee92405dc5d354915f95675"
             },
             {
                 "video_text": "我们自己的期许。在学习上可能会催促他",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_49.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A15Z%2F86400%2Fhost%2F813efcb7840e5f80d1f6565ade82bfef972ddaa51296648c78238dc430ef7a51"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_49.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A14Z%2F86400%2Fhost%2Fb59f7a9c8fde329f2407d0e29d7e62ed9ae05de1717007a72b67928130bece42"
             },
             {
                 "video_text": "可能会拉着他，拽着他往前冲，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_50.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A18Z%2F86400%2Fhost%2Fc882db7ef064982006df98b45c50d069a17a070ce214507811e8441587a9dcbe"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_50.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A17Z%2F86400%2Fhost%2F20e513e1e0fd75e57b04504dc9c45316d6e4297073c3c97f6c68a4d42db3d122"
             },
             {
                 "video_text": "内心是想他无忧无虑，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_51.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A22Z%2F86400%2Fhost%2F5ca5d729b75687bc3968806edac52b6afb96c7f337d1b2aecf10099b6f6a6d9e"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_51.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A21Z%2F86400%2Fhost%2F8425d8849637230da528dd49869c573c78d7403eba085c0921880e6845f7b1e6"
             },
             {
                 "video_text": "呃，但是有时候网络表里不一。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_52.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A25Z%2F86400%2Fhost%2Fae04ce9e97632894a2bdb5f5140d3a667a6c7a2f6978ab890d29586f94a57233"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_52.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A25Z%2F86400%2Fhost%2F99968e352ee2d49ef59937ad71c7519ea799f8028aff60fdbee66c294a1f91b7"
             },
             {
                 "video_text": "如果让我重新定义对他童年的期许的话，我希望他上进，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_53.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A29Z%2F86400%2Fhost%2Fd47bc23352ef8c2de1263ae700fb4b6eb8ffe99b8cf81ba94d9a6f1249a9b065"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_53.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A34Z%2F86400%2Fhost%2F6610a6ec4a5e475e1df2422b549831e7aa8488be89cee7bf6e9e74ad3e451e4c"
             },
             {
                 "video_text": "也希望他学习热爱自己的事，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_54.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A32Z%2F86400%2Fhost%2F49148bcd7ed52241f908522413cc953ee1507f46638ff32dfb2bf0e489d88dc5"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_54.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A38Z%2F86400%2Fhost%2F1e0e1ca6497355cc0dab5dcaa818b352c592bdeafaac667ebb263bf93190e6e0"
             },
             {
                 "video_text": "也是让他做自己热爱的事情，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_55.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A35Z%2F86400%2Fhost%2F650e8764244c0e8e253f3075914b5af98e2063ca31f6114ccb8fe90b0d3aac5a"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_55.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A42Z%2F86400%2Fhost%2Fad6b223bb334c3eb379e76a5e38634611b08e1322e966634f1993952662d3871"
             },
             {
                 "video_text": "你说这是哪个。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_56.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A37Z%2F86400%2Fhost%2F35dbc23097764f8c6c867ad826ea2c28eca7f2a97e0444f24f66f429ccce9055"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_56.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A45Z%2F86400%2Fhost%2Fab5fd63cbbd9848ad8c8c908abc2a621078a13c908d6d927231e67229cb6cb56"
             },
             {
                 "video_text": "对罗马？",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_57.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A40Z%2F86400%2Fhost%2F22b3dfdbaeddcfa0c29d3f4c8ddb16df3ba22b2782bca339176ba3355432c017"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_57.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A48Z%2F86400%2Fhost%2F0aafc499815d166284ceaed410650b210ad4c55091de5e39c56ad5e1752d6224"
             },
             {
                 "video_text": "没有共同做大班",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_58.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A43Z%2F86400%2Fhost%2Fba4c26ff7a6ff5b9cc7d827a441fe581713b7f0aeeee7ce144a2ce6d0112b2c9"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_58.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A51Z%2F86400%2Fhost%2Fc31fd279f426a757171602114f549ae5685a53a3c83a00a83ed9e9e68fc8295b"
             },
             {
                 "video_text": "我今天也刚，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_59.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A45Z%2F86400%2Fhost%2F8169a05c5c6506328813cdbd385e9a20745cfe28b73da6e64b4baed293063e2c"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_59.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A54Z%2F86400%2Fhost%2F27a26d3d79cd917c629d8cc322dcae085b9700d4b3407af34fa1c2e89636f703"
             },
             {
                 "video_text": "没有，他只是2岁半的戏了。嗯，有点久",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_60.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A49Z%2F86400%2Fhost%2F786bc0bc4d9859d82b019c4b7cfb089a8b677247180033cee55a765ce97c92d9"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_60.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A45%3A59Z%2F86400%2Fhost%2Fa8b8dd35647bf681f8d7f586f26d06867f0a4bef0b0c2a9cae2f3a63f9a44379"
             },
             {
                 "video_text": "没有品没品嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_61.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A51Z%2F86400%2Fhost%2Fb1609be0a6974536374fe824efa8cb162931dca98c4f4ad20d94a0b40665e270"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_61.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A02Z%2F86400%2Fhost%2F2556844e9e43dbbebf974d62162fd4ed7cce1816ff122d5a0bc44a4af6d58023"
             },
             {
                 "video_text": "喂好，我好，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_62.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A54Z%2F86400%2Fhost%2F13448c93ec4b8f5810c0f8a82b2416255dc1318b09764a0387be3a30da4356f1"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_62.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A05Z%2F86400%2Fhost%2Fbde2fc88054048ae1c1a7ac5a13700cb626c672c869bb863feb074cd0605559c"
             },
             {
                 "video_text": "呃，我觉得进入新的阶段小锤吧，我最大的感触应该是焦虑，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_63.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A53%3A58Z%2F86400%2Fhost%2F49876e3e9bc4d5f7fc815e0efdf8854be6738e4c9e388f3c0f3e37d8e79d8166"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_63.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A12Z%2F86400%2Fhost%2Fbc39e8cd1111eab8b32bb49ff5e30259f9b887364502ad52acf6881847f6f7c1"
             },
             {
                 "video_text": "因为我在新安小学生上，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_64.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A01Z%2F86400%2Fhost%2F8988e9fed046bea5943bf3497ca4ce89bd501bb5bc67a6fca47e66120c1511f9"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_64.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A15Z%2F86400%2Fhost%2Fc78f5b3dce7aa796e40bece7712e943d1189b0c9d52095f3f163d32dd0ff40fc"
             },
             {
                 "video_text": "在大班的时候，现在已经疯狂的给他加课英语",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_65.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A04Z%2F86400%2Fhost%2F902bcc86dec0b938625ca437591f117d286fe5ee9c17ed424d2d52c1665f6c41"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_65.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A20Z%2F86400%2Fhost%2Fe7603957d1d307b281dc4c299223fcc413ad30094c7f8bc71286d56e24013e3b"
             },
             {
                 "video_text": "数学等等",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_66.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A07Z%2F86400%2Fhost%2Fa7c382c1526ce6a7bd7b60af5b94af73de6f185dd4b036adbbb849fd3a02fb59"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_66.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A23Z%2F86400%2Fhost%2F9a11ae4bf53db1e0bd8b5f833fdf413ffd838dbb79c4c0d3004e7b6a1e207fc0"
             },
             {
                 "video_text": "然后甚至我看到全班的同学都很卷，他们可能会在操前学习。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_67.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A11Z%2F86400%2Fhost%2Fd0122cc47ee73f8afdf506a5b7631b2d07d84cd6f2e3bcbb0d651cf56ed4977b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_67.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A28Z%2F86400%2Fhost%2F68c648b2859822c9093b29636b8cef7c398f7d67584b20beae97238eeff1b95f"
             },
             {
                 "video_text": "但是有时候。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_68.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A13Z%2F86400%2Fhost%2Fa349358cc843c5bc966bd3bb631b6982b016b7b754104d90e2b41e019b856383"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_68.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A31Z%2F86400%2Fhost%2Fd171346f082250a2fc32362ce5392c32e259561f0906b03761b7857e2050349b"
             },
             {
                 "video_text": "我静下来的时候，我真的在想",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_69.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A16Z%2F86400%2Fhost%2Fb83c7e8053ce191424763afbdcc630cfa2696f28466e3aba31ebdc28d54a98ef"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_69.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A34Z%2F86400%2Fhost%2F7ea3b5d13ca64ff26bf7a92c4c9d676114e7c9f716be52a3c7120962bc423e1e"
             },
             {
                 "video_text": "随他吧",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_70.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A19Z%2F86400%2Fhost%2Fb0e95bb767feac060762610ba2a02a970d5f09d0df5ffbcc7b615bc67f3da704"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_70.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A37Z%2F86400%2Fhost%2F82c75ff9a3ca92c37de35b1c804f39329a265454db7c766bf341b404c27d0b67"
             },
             {
                 "video_text": "只要他开心就好，我们把节奏拉慢一点，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_71.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A22Z%2F86400%2Fhost%2Fe1484f9dfcade3a2aeec08ab4114d176f06a1224c20b3735d1b0d51df7e8b300"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_71.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A42Z%2F86400%2Fhost%2F5797b27a49cb8f327f4f48b8be8a6146b124dbb8f885f95c0bdf0af1a16b7e1c"
             },
             {
                 "video_text": "嗯，我觉得现在的审制。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_72.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A25Z%2F86400%2Fhost%2F7029d6d99d5d81921221ab4fd8c4e50e041e6b874b6402f88bce2304f783ab81"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_72.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A46Z%2F86400%2Fhost%2F9c9b754b3deb4f655ffcd1e2bd104e77fa1b2be09faee0714c90cb74085fd4d3"
             },
             {
                 "video_text": "瓶子",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_73.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A27Z%2F86400%2Fhost%2F6474015285b7b7b9947d1aa4535845811cdc4274607326f81a15c9639022158f"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_73.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A48Z%2F86400%2Fhost%2F7f4876eb817510a932a11cdca497cbacd5cbc9373e5043df7b20f3b353b56892"
             },
             {
                 "video_text": "我觉得轩仔的粉择应该是坚韧，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_74.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A30Z%2F86400%2Fhost%2F1052a272ee0ebc55293fb06346765134f4527c9829bd1c2e1a24f20d342d043b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_74.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A52Z%2F86400%2Fhost%2F50e545c3a9e17e2a15d55e0afaaf6c19138f4514ff221c1204c5a3a5cc98e910"
             },
             {
                 "video_text": "还有就是乐于助人，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_75.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A33Z%2F86400%2Fhost%2F2885e5fcfd6ee2d396035677b60b73aacc3d5c728ce1948ac055f7ff0e6b11cf"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_75.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A55Z%2F86400%2Fhost%2F50b16a8044b19afdf91ae336a5955964123d0e1f187c849266fcbaaf95ad9957"
             },
             {
                 "video_text": "然后，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_76.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A36Z%2F86400%2Fhost%2F72e3b8c07922f7dc4cc7d1a5da9b5e47cb755be8b40ae627552bc807084c2dc3"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_76.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A46%3A58Z%2F86400%2Fhost%2F4065bdd0e4db27d937bd74fc1be6518ae24775c4ce62e108e8a761c9bdcf8c7e"
             },
             {
                 "video_text": "嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_77.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A38Z%2F86400%2Fhost%2F218f39c7dafa3bb0ea7329e65b441ae70ac34ecdc4b25052e03db44181888a3d"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_77.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A01Z%2F86400%2Fhost%2F810d076dd50894053cfc711f75c45cddce7c10d78512f4671effbab0435f80f3"
             },
             {
                 "video_text": "说实在哈",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_78.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A40Z%2F86400%2Fhost%2F264618247851c19619f0c942d80efacdf3810d82a5553d65f709038dad9ce16e"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_78.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A03Z%2F86400%2Fhost%2F3adb5a4d58389bc7c3d969d41060cddff1204a2f4cdc58ab66659711a20fbefa"
             },
             {
                 "video_text": "兼任吧，做一个人，然后还有就是司机部门的",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_79.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A44Z%2F86400%2Fhost%2Fbc346d868f82aaee8806028b70f95e887849ba12b13b16e5e9de52aee7707a05"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_79.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A08Z%2F86400%2Fhost%2F6f3d364bbf4231cc18d9552814c7cb3417b51dd97578b7d7cb9ddc633bdd863a"
             },
             {
                 "video_text": "机器小岛",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_80.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A46Z%2F86400%2Fhost%2F9b1baa515b7491221a4c80d828bd2c06c8ec0b0811fabb3ca4ba05e5fddd3a57"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_80.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A13Z%2F86400%2Fhost%2F8516b019f939764a74439a13dd1196e745de2b4e1253806a0ea61fc2be21b826"
             },
             {
                 "video_text": "好了得嗯，我觉得轩仔的品质的话，我在他身上可能看到的是坚韧的一面，然后还有他拾金不昧。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_81.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A51Z%2F86400%2Fhost%2F4251931d134e8713e0e5829d031131dc9c58ce6ccf9ed80bec48a4bd5d5a43e2"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_81.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A19Z%2F86400%2Fhost%2F9df631e3622a987363bbad3c61fde402a23c5efcfc18c76a13c2725e41f8149b"
             },
             {
                 "video_text": "在",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_82.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A53Z%2F86400%2Fhost%2F7a207cadd39a6ba5956524b629e92620de87f5d1918be8d8b2f5f930a248d268"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_82.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A22Z%2F86400%2Fhost%2F03c02c9e71f2055466371388f01ac6c7d0f32443dde6f5c0f8c34d74984a872a"
             },
             {
                 "video_text": "给自己设定目标的时候，可能他会努力的去做的，不是给我画笔",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_83.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A54%3A57Z%2F86400%2Fhost%2F45591b989b735b149b56fd2104047350494ec2f3da952524edbc2e059f2046e4"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_83.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A30Z%2F86400%2Fhost%2F32564bec7857424368c102e46c96d5b0472f1d88aabc158cabf7a6f4008ba98a"
             },
             {
                 "video_text": "要有多少",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_84.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A00Z%2F86400%2Fhost%2F476a242f0715539397cab5525ed13e814b3710e93effdad8f444fc23d18749dd"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_84.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A33Z%2F86400%2Fhost%2F262084a7e7da7cd9c2493ef73996ed90db304e028c143929343363763c2a7baf"
             },
             {
                 "video_text": "像羊毛",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_85.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A02Z%2F86400%2Fhost%2Fed0b479ee7396d7b69a13a373a52559cf2658fe54c2c5ec2d58d678243aa1060"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_85.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A36Z%2F86400%2Fhost%2Fea82ec5960b8ae56981851a0b1c498df671696800a633645b1167766d59aaa6c"
             },
             {
                 "video_text": "嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_86.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A05Z%2F86400%2Fhost%2Ff0f5a71e69a1cfbbc1e50db3e7734811ca1c47347266d9a3206b53488fa6c192"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_86.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A38Z%2F86400%2Fhost%2F943c167d5f059a0365036f7daacb7081b3c21a7f4d89d0194156d9ee683c80a4"
             },
             {
                 "video_text": "我希望我的宝贝上小学过后，每天开开心心的，然后能够完成作业，去做自己热爱的事情。然后也希望他在小学期间把英语学好，去到自己想去的国家，然后去感受不一样的风土人情，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_87.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A11Z%2F86400%2Fhost%2F9e2fff0792d685a387fa660fc27593e006abb8c389c05c34c2eb28466943d1f7"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_87.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A46Z%2F86400%2Fhost%2Fe626e80b57f435a99ac163ab8cdfbda05ea5c9eed284cd6b248f4bcd93986263"
             },
             {
                 "video_text": "陪伴现在这么多年，哎，我觉得。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_88.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A14Z%2F86400%2Fhost%2Fc8587a3529671e0364567129db3c9063625e9a28970d83cd643d4dddb36d286e"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_88.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A50Z%2F86400%2Fhost%2F5eb5a8a6f2d7f464ce9be9f765286cfff1da6d17559619d8b47aa932bf917f1a"
             },
             {
                 "video_text": "我最大的收获是如何做自己",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_89.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A17Z%2F86400%2Fhost%2Ff19fe1b3a22a5fe57b9b3d28adfbd406b6798b5bd35b49ae6745142e5bf9b237"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_89.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A53Z%2F86400%2Fhost%2F674e01759f6670efbf4f6b5ce1887ae91908631f143e5aaef78daacba0e8c3b5"
             },
             {
                 "video_text": "也知道了，怎么去做好一个妈妈。虽然我不是最合格的妈妈",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_90.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A21Z%2F86400%2Fhost%2Fffdcade90129315c6f95c555849f9e847b20bfa292240e4c4908fae12a25bb35"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_90.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A47%3A57Z%2F86400%2Fhost%2Fbaa198e1e280cfcfaa92be3ca15818f2ba858645b19971e3a189995ccdb73f2d"
             },
             {
                 "video_text": "但是我觉得我真的很爱他，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_91.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A24Z%2F86400%2Fhost%2Fc70fe4ff9f4417e22562b0428afd9988704f5f401e88b150c1d86ffa76d09c64"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_91.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A02Z%2F86400%2Fhost%2Fd3e5947add290364e1b959695512b897589c217599a0c41b419257081215c21e"
             },
             {
                 "video_text": "嗯嗯，先生你好。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_92.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A27Z%2F86400%2Fhost%2Fc052e926e91d150a7c0a8a1f12a63ad6b9f81298f9660e52aa258d0c2f5be135"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_92.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A06Z%2F86400%2Fhost%2F1072aa25e000b8670249a9aa6e598c93e37cecc09473da56da352cc9820c601c"
             },
             {
                 "video_text": "我是你6年过后的妈妈，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_93.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A30Z%2F86400%2Fhost%2F8840be6ad12dddaf1610a3d9422910521d5a73c3ac2ce5241e1a4746dc91aea7"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_93.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A10Z%2F86400%2Fhost%2F5aa2004b4717779b077633e14ab798a0172178a90a1547eac24a173f5c2f1463"
             },
             {
                 "video_text": "很高兴认识你已经有6年了，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_94.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A33Z%2F86400%2Fhost%2F8e22297ed1dadaa01520b29583603dd0a9ed648f55c6fb8601a09b238fc57cf2"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_94.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A13Z%2F86400%2Fhost%2F8ac4240665e0243a375e350fe1ad04a86361e90179217c5c73e69cbc85d4a563"
             },
             {
                 "video_text": "嗯",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_95.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A35Z%2F86400%2Fhost%2Fa095afdaceb0b26202d156f19dea2f39157d02bf985713d66fa037f2c945f494"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_95.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A16Z%2F86400%2Fhost%2F55ad293f9e41f2bc63d5eecbf51f4be974ad6e646ca9c675e2959968c7d9b166"
             },
             {
                 "video_text": "谢谢你教我怎么做好我自己，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_96.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A38Z%2F86400%2Fhost%2F3ced3b24fc0b3e95e496c80eeb570424bcffc6dc6153e3d1adbc36fbdcec8a3a"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_96.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A21Z%2F86400%2Fhost%2Ff87016035a069c271ead966b1da7bd30f9160afb551f6c500135e5fdea568709"
             },
             {
                 "video_text": "怎么讲呢？这6年可能我应该更感谢你陪伴我",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_97.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A42Z%2F86400%2Fhost%2F628fb1c2d406b43ea8ae86b0d623997ff50c33b0e3c15ea50b1f06966bbcac0d"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_97.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A25Z%2F86400%2Fhost%2F223fe28b948b0d1aefae4ce9d5de5e838740720a3ea552316e7b1ba31687d31a"
             },
             {
                 "video_text": "而不是我一直在陪着你，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_98.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A45Z%2F86400%2Fhost%2F755778e6b8fdf34f54a4ad6c94d32eba39cb1a74215995954bbb148e244c17f3"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_98.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A32Z%2F86400%2Fhost%2F27ba9064b85ff56ff8b6adbdedf520262ce189002b966f46d9540ac7ccef51df"
             },
             {
                 "video_text": "是你让我的生活变得很充实。虽然有时候会抱怨对你很累，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_99.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A48Z%2F86400%2Fhost%2F0f66fd8d1d6435abce622e40eb00b8fefe1ffc7cf0ccce56e02453aaea54b517"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_99.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A40Z%2F86400%2Fhost%2F916f1a420afa24bc0da6c92df5d2739226a716cef7a4b6727a16e5efa58f93c2"
             },
             {
                 "video_text": "就像你说的那一句，妈妈，我永远最爱你，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_100.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A52Z%2F86400%2Fhost%2F855d197911e951bfee789847c8be62a1fe6bffd01649a35deed46cdc7f00445b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_100.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A44Z%2F86400%2Fhost%2F42d4d6f18b3c913c7b58e926452ed9fea9b36e92e196a845605a1b1fc6f55650"
             },
             {
                 "video_text": "我会给你预期，",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_101.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A54Z%2F86400%2Fhost%2Faac93fa9af4141c7ca11fe2afabfefe9db928e0806f1eb89f6b39025b4601b52"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_101.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A47Z%2F86400%2Fhost%2F73ee25d6d6567512666b218738f2c72dd42c46fa9effde7df0bb1ecde233aca6"
             },
             {
                 "video_text": "感谢你",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_102.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A55%3A57Z%2F86400%2Fhost%2F93504be5c896da95880af10d9f5ba136dbb9202f08909268eb7d90e8b863c8bf"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_102.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A49Z%2F86400%2Fhost%2F7c6fd341d2db41e3cc363a12fd1d3f6e2d2acda7f7e913260aeb7134e01b69f9"
             },
             {
                 "video_text": "我觉得我是这个世界上最幸福的人",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_103.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A56%3A00Z%2F86400%2Fhost%2F68840cc572231842e61f52138eadd8158ac4c9d4e116b7a616d4ff32574e0304"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_103.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A53Z%2F86400%2Fhost%2Fbb646a1124e7f6196247baa777b1a6c12d2e1e9b22c57039f76d13975ff735f6"
             },
             {
                 "video_text": "因为有一个小孩一直一直这么永远的爱我。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_104.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A56%3A03Z%2F86400%2Fhost%2F7470a44055016a109a528240ddbb143fe0ff4990402a56d704d2131603a00303"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_104.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A56Z%2F86400%2Fhost%2F608cb5dfe0d9baa5bf0dec09cdf4003a218d27f8954fa39b4174f396aa9433c9"
             },
             {
                 "video_text": "好，没电了。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_105.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A56%3A06Z%2F86400%2Fhost%2F71312bdae9e83290bb39fe838db2a67d118c82aa1c0b558f50ea4acfb627f38b"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_105.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A48%3A59Z%2F86400%2Fhost%2F6b5e1c19a81c7da68398a512df604cf537211f022fd8b5accd7ba1c9727d97e0"
             },
             {
                 "video_text": "亲爱的娟仔。",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_106.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A56%3A08Z%2F86400%2Fhost%2F8523a03d0c08e58b5f2390f2b7212190da64d1a9eca1ba7b31cfae043af19e17"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_106.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A49%3A01Z%2F86400%2Fhost%2F0aee3f8a56a234e567e532208f3998caa666b8875f3542dc789450424437f0c2"
             },
             {
                 "video_text": "亲爱的轩仔",
-                "video_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_original_107.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A56%3A11Z%2F86400%2Fhost%2Fcf0bd169e3eeb0712611fce7ad4ec79f5958945673bc1cb03eef1c9b99707dba"
+                "video_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_original_107.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A49%3A04Z%2F86400%2Fhost%2Fb1ed9e0c2d6c251bbeecf209714772a293b6c713a4c35a6ad505e406f6ad6a84"
             }
         ],
-        "processing_elapsed_ms": 1208464,
+        "processing_elapsed_ms": 1523052,
         "progress_percent": 100,
-        "queue_elapsed_ms": 54,
+        "queue_elapsed_ms": 52,
         "segments": [
             {
                 "original_video": [
                     {
-                        "actual_duration_ms": 11080,
-                        "duration_adjustment": "accelerated",
+                        "actual_duration_ms": 12080,
+                        "duration_adjustment": "padded",
                         "idx": [
                             0
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg0_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A59%3A47Z%2F86400%2Fhost%2F56d1a2cc4cdc5f0309c16f4e5ba5a65fec6e95b99ccb6289e7dc1cd6392f8cf7",
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg0_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A53%3A18Z%2F86400%2Fhost%2F833d6bcda2291be515b6b33886952c0206fbdf7d1b04d2301a843543e0f31d44",
                         "source_duration_ms": 11100,
-                        "target_duration_ms": 11080,
+                        "target_duration_ms": 12080,
                         "text": "呃，我们家轩仔，我觉得他是一个活泼又可爱又调皮的孩子。他有一般孩子的调皮的韧性，也有嗯很温暖的一面"
-                    }
-                ],
-                "sub_segments": [
-                    {
-                        "end": 11080,
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg0_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T05%3A59%3A53Z%2F86400%2Fhost%2Fd12161020ab1e51783b9944cf80a0f2573d7c9328b7ad4c6256c762f5b13e9ea",
-                        "start": 0,
-                        "voice_only": false
-                    }
-                ]
-            },
-            {
-                "original_video": [
-                    {
-                        "actual_duration_ms": 15680,
-                        "duration_adjustment": "padded",
-                        "idx": [
-                            5,
-                            37,
-                            81
-                        ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg1_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A00%3A09Z%2F86400%2Fhost%2Fad1f8bfeef7a106c82089aa96cce3493cc2a17598c8b257557f0d8ee273c0d23",
-                        "source_duration_ms": 15306,
-                        "target_duration_ms": 15680,
-                        "text": "我觉得他在我心里的形象是一个暖男。 就是他会为给自己找目标然后去完成的， 好了得嗯，我觉得轩仔的品质的话，我在他身上可能看到的是坚韧的一面，然后还有他拾金不昧。"
                     },
                     {
-                        "actual_duration_ms": 15680,
-                        "duration_adjustment": "padded",
+                        "actual_duration_ms": 14137,
+                        "duration_adjustment": "kept_long",
                         "idx": [
                             0,
                             5
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg1_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A00%3A23Z%2F86400%2Fhost%2Fc1c434ada9904c2de92144a70b4c3e1d41ec4ff51259b41ae29fb715d352d4a4",
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg0_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A53%3A29Z%2F86400%2Fhost%2F11e08d21be9af2291c449b4e1e92c2cb186d20c0e05fc7cdd216f49e9f75c642",
                         "source_duration_ms": 14136,
-                        "target_duration_ms": 15680,
+                        "target_duration_ms": 12080,
                         "text": "呃，我们家轩仔，我觉得他是一个活泼又可爱又调皮的孩子。他有一般孩子的调皮的韧性，也有嗯很温暖的一面 我觉得他在我心里的形象是一个暖男。"
                     }
                 ],
                 "sub_segments": [
                     {
-                        "end": 15680,
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg1_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A00%3A31Z%2F86400%2Fhost%2Fef354241f7b86c6118b1e543de21c2b4e024e76939736fa8735c14a1b5057ceb",
+                        "end": 12080,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg0_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A53%3A38Z%2F86400%2Fhost%2Fa4a8f197bf11b418cb9583bc25d39529e1fd8cb0c01fbd10ced8bc0247651957",
                         "start": 0,
                         "voice_only": false
                     }
@@ -1050,7 +1025,64 @@
             {
                 "original_video": [
                     {
-                        "actual_duration_ms": 21680,
+                        "actual_duration_ms": 16680,
+                        "duration_adjustment": "padded",
+                        "idx": [
+                            28,
+                            31,
+                            32,
+                            34,
+                            35,
+                            36
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg1_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A54%3A04Z%2F86400%2Fhost%2F2cbf828d13fd0ad522f7256eb9539d99fe4b114e5b0c315654776a91559307ac",
+                        "source_duration_ms": 16509,
+                        "target_duration_ms": 16680,
+                        "text": "他早上跟我讲，妈妈今天回来我会给你拍1000 个篮球 嗯，我就在客厅陪他一起练习， 他完成了1200 多个，当时我真的是哭了， 他的韧性 让我 真的很佩服"
+                    },
+                    {
+                        "actual_duration_ms": 16680,
+                        "duration_adjustment": "padded",
+                        "idx": [
+                            81,
+                            26,
+                            28
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg1_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A54%3A24Z%2F86400%2Fhost%2F4b36769f5e18a7747ec53e1753f332d3ab7b86ad31ab8a05da3d300e3e7b4ab1",
+                        "source_duration_ms": 14537,
+                        "target_duration_ms": 16680,
+                        "text": "好了得嗯，我觉得轩仔的品质的话，我在他身上可能看到的是坚韧的一面，然后还有他拾金不昧。 就举个例吧， 他早上跟我讲，妈妈今天回来我会给你拍1000 个篮球"
+                    },
+                    {
+                        "actual_duration_ms": 16680,
+                        "duration_adjustment": "accelerated",
+                        "idx": [
+                            74,
+                            75,
+                            26,
+                            28,
+                            31,
+                            32
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg1_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A54%3A46Z%2F86400%2Fhost%2F1660458493d2ee1f7c746c1341e5e303073e35a19550c1f42df4f66668517772",
+                        "source_duration_ms": 18247,
+                        "target_duration_ms": 16680,
+                        "text": "我觉得轩仔的粉择应该是坚韧， 还有就是乐于助人， 就举个例吧， 他早上跟我讲，妈妈今天回来我会给你拍1000 个篮球 嗯，我就在客厅陪他一起练习， 他完成了1200 多个，当时我真的是哭了，"
+                    }
+                ],
+                "sub_segments": [
+                    {
+                        "end": 16680,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg1_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A54%3A57Z%2F86400%2Fhost%2Fbe6d3fdf6e36c548d4d31a23807d5d73a173150afe2aeaab590e685ebc38d80c",
+                        "start": 0,
+                        "voice_only": false
+                    }
+                ]
+            },
+            {
+                "original_video": [
+                    {
+                        "actual_duration_ms": 22680,
                         "duration_adjustment": "padded",
                         "idx": [
                             39,
@@ -1059,45 +1091,40 @@
                             43,
                             44
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg2_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A00%3A52Z%2F86400%2Fhost%2F6562764587f3aa2b6167cff3476c4131e67bacad30ba5cb798e2c76459675a36",
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg2_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A55%3A23Z%2F86400%2Fhost%2Fa2068b58e0c532cb39227404085c5236f890658310464fc94a3612e9506b998f",
                         "source_duration_ms": 21522,
-                        "target_duration_ms": 21680,
+                        "target_duration_ms": 22680,
                         "text": "我觉得陪伴这个年龄段最重要的事情， 嗯，我觉得这个阶段的孩子更多的是。 陪他一起做他自己喜欢的事情，然后参与他，然后鼓励他， 认可他，赞美他， 是孩子最想要的，因为每个孩子都希望得到爸爸妈妈的肯定"
                     },
                     {
-                        "actual_duration_ms": 21680,
-                        "duration_adjustment": "padded",
+                        "actual_duration_ms": 22680,
+                        "duration_adjustment": "accelerated",
                         "idx": [
-                            6,
                             10,
-                            11,
-                            12
+                            12,
+                            13
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg2_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A01%3A13Z%2F86400%2Fhost%2F4a7f60000722ec1f694259fd47c1ebd1eceeee3d02b9097632c3cc92c6586e34",
-                        "source_duration_ms": 21449,
-                        "target_duration_ms": 21680,
-                        "text": "陪伴孩子。这几年我觉得我和我的孩子在共同的进步 嗯，这几年我们共同成长的方式是我觉得我以前是一个很暴躁的妈妈，我经常会骂她，嗯，甚至有时候我发脾气的时候会打她。 但是这几年我感觉， 我每次要生气的时候，他会告诉我，妈妈，你不是说了你不会发脾气吗"
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg2_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A55%3A47Z%2F86400%2Fhost%2F61fff9c9b4718bd4790d4735ac5b15953dfef5b82a533cc2b370ef353ec758f2",
+                        "source_duration_ms": 24009,
+                        "target_duration_ms": 22680,
+                        "text": "嗯，这几年我们共同成长的方式是我觉得我以前是一个很暴躁的妈妈，我经常会骂她，嗯，甚至有时候我发脾气的时候会打她。 我每次要生气的时候，他会告诉我，妈妈，你不是说了你不会发脾气吗 我感觉我真的会有所好转。所以我觉得孩子的努力进步也会投射到我自己身上？"
                     },
                     {
-                        "actual_duration_ms": 21680,
-                        "duration_adjustment": "padded",
+                        "actual_duration_ms": 22680,
+                        "duration_adjustment": "accelerated",
                         "idx": [
-                            10,
-                            11,
-                            12,
-                            16,
-                            17
+                            7
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg2_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A01%3A34Z%2F86400%2Fhost%2F6349a9e8c4ed3f2a3e59aea0d35b677058f46b3295ba7b6ec553301f57197d8d",
-                        "source_duration_ms": 19925,
-                        "target_duration_ms": 21680,
-                        "text": "嗯，这几年我们共同成长的方式是我觉得我以前是一个很暴躁的妈妈，我经常会骂她，嗯，甚至有时候我发脾气的时候会打她。 但是这几年我感觉， 我每次要生气的时候，他会告诉我，妈妈，你不是说了你不会发脾气吗 我觉得生了孩子他在改变我 而不是我在改变他，"
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg2_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A55%3A58Z%2F86400%2Fhost%2F2f4a91117b03e41f2888d1561c2cec1670e9df55b3bfdfb438c9c21fb0fda1fb",
+                        "source_duration_ms": 24626,
+                        "target_duration_ms": 22680,
+                        "text": "嗯，怎么讲呢？就从前几天一件很小的事情吧，他们幼儿园有那个跳绳比赛最开始他是从不会跳绳到能跳几个绳，到1min能跳150 几个省，中途他会想到放弃，他会给自己找目标，告诉我，他在班上规标的目标是谁，他要干过他，但我知道这个目标很遥远。"
                     }
                 ],
                 "sub_segments": [
                     {
-                        "end": 21680,
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg2_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A01%3A43Z%2F86400%2Fhost%2F0367be7ea4cfa81f2538fb1644b1a0ec27bc10f4c68ca568c791dbc2cfccd118",
+                        "end": 22680,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg2_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A56%3A09Z%2F86400%2Fhost%2Ff22e9204da325b83159e5d60f8a77afdc5f657b58c11a103b0758267e4c4a1b0",
                         "start": 0,
                         "voice_only": false
                     }
@@ -1106,55 +1133,49 @@
             {
                 "original_video": [
                     {
-                        "actual_duration_ms": 18567,
+                        "actual_duration_ms": 19567,
                         "duration_adjustment": "padded",
                         "idx": [
-                            93,
-                            94,
-                            96,
-                            97,
                             100,
-                            102,
-                            103
-                        ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg3_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A02%3A04Z%2F86400%2Fhost%2F4fe5c1bd4f5367e074421c9a16fabdeb9f9e4513339d933a9fe2e47198f88f99",
-                        "source_duration_ms": 18185,
-                        "target_duration_ms": 18560,
-                        "text": "我是你6年过后的妈妈， 很高兴认识你已经有6年了， 谢谢你教我怎么做好我自己， 怎么讲呢？这6年可能我应该更感谢你陪伴我 就像你说的那一句，妈妈，我永远最爱你， 感谢你 我觉得我是这个世界上最幸福的人"
-                    },
-                    {
-                        "actual_duration_ms": 18567,
-                        "duration_adjustment": "padded",
-                        "idx": [
                             87
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg3_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A02%3A12Z%2F86400%2Fhost%2F80deeb87684e6f77fcce0dd54e39a4ef2ece0804803036f1d47b76c54103a86a",
-                        "source_duration_ms": 16486,
-                        "target_duration_ms": 18560,
-                        "text": "我希望我的宝贝上小学过后，每天开开心心的，然后能够完成作业，去做自己热爱的事情。然后也希望他在小学期间把英语学好，去到自己想去的国家，然后去感受不一样的风土人情，"
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg3_candidate0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A56%3A28Z%2F86400%2Fhost%2F9913505e2655984dc93be6b632f687ad56bc1dcb3ace09a1c0a5a3dd3c510c6b",
+                        "source_duration_ms": 19486,
+                        "target_duration_ms": 19560,
+                        "text": "就像你说的那一句，妈妈，我永远最爱你， 我希望我的宝贝上小学过后，每天开开心心的，然后能够完成作业，去做自己热爱的事情。然后也希望他在小学期间把英语学好，去到自己想去的国家，然后去感受不一样的风土人情，"
                     },
                     {
-                        "actual_duration_ms": 18567,
-                        "duration_adjustment": "accelerated",
+                        "actual_duration_ms": 19567,
+                        "duration_adjustment": "padded",
+                        "idx": [
+                            96,
+                            87
+                        ],
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg3_candidate1.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A56%3A48Z%2F86400%2Fhost%2Fd16535c2a60b4c1f49280a66d5877b3f873df5f3df100f220d9e8961ef207bb7",
+                        "source_duration_ms": 18822,
+                        "target_duration_ms": 19560,
+                        "text": "谢谢你教我怎么做好我自己， 我希望我的宝贝上小学过后，每天开开心心的，然后能够完成作业，去做自己热爱的事情。然后也希望他在小学期间把英语学好，去到自己想去的国家，然后去感受不一样的风土人情，"
+                    },
+                    {
+                        "actual_duration_ms": 19567,
+                        "duration_adjustment": "padded",
                         "idx": [
                             93,
                             94,
                             96,
                             97,
-                            98,
-                            100,
-                            103
+                            98
                         ],
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg3_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A02%3A34Z%2F86400%2Fhost%2F4f16350243a7144a93ca35b346bb9c07da8f1c382443794f950b8556a697600f",
-                        "source_duration_ms": 19616,
-                        "target_duration_ms": 18560,
-                        "text": "我是你6年过后的妈妈， 很高兴认识你已经有6年了， 谢谢你教我怎么做好我自己， 怎么讲呢？这6年可能我应该更感谢你陪伴我 而不是我一直在陪着你， 就像你说的那一句，妈妈，我永远最爱你， 我觉得我是这个世界上最幸福的人"
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg3_candidate2.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A57%3A09Z%2F86400%2Fhost%2Ff73cbe51121e62fa76ed5d3b1a8940b53dc6ff3d15e705535307dfb1e6ab5dfe",
+                        "source_duration_ms": 14282,
+                        "target_duration_ms": 19560,
+                        "text": "我是你6年过后的妈妈， 很高兴认识你已经有6年了， 谢谢你教我怎么做好我自己， 怎么讲呢？这6年可能我应该更感谢你陪伴我 而不是我一直在陪着你，"
                     }
                 ],
                 "sub_segments": [
                     {
-                        "end": 18560,
-                        "media_url": "https://aicutx.bj.bcebos.com/aicut/c011fbad-1d00-4454-aa12-faa61a45733b_seg3_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-17T06%3A02%3A42Z%2F86400%2Fhost%2F5b09f36c7fa320c53e03b16a44ca19e90f0f86035950e79909d704007e1f2f6c",
+                        "end": 19560,
+                        "media_url": "https://aicutx.bj.bcebos.com/aicut/9715f7f0-ba92-4f03-8740-42559279cd11_seg3_sub0.mp4?authorization=bce-auth-v1%2FALTAKTnvEheWV1ZRGqLrW252cx%2F2026-11-19T06%3A57%3A18Z%2F86400%2Fhost%2F552c168e44498f8d42d880f33d7eba3c1f945bb542580ddc4ef032005e46dd28",
                         "start": 0,
                         "voice_only": false
                     }
@@ -1162,8 +1183,8 @@
             }
         ],
         "status": "completed",
-        "task_id": "c011fbad-1d00-4454-aa12-faa61a45733b",
+        "task_id": "9715f7f0-ba92-4f03-8740-42559279cd11",
         "transcript": "呃，我们家轩仔，我觉得他是一个活泼又可爱又调皮的孩子。他有一般孩子的调皮的韧性，也有嗯很温暖的一面 怎么来讲呢？我觉得他更像一个很难，他会跟我说很多情话就是我最爱你。 我比爸爸还要爱你， 呃，不管你怎么骂我。 但是你在我心中，我永远最爱你， 我觉得他在我心里的形象是一个暖男。 陪伴孩子。这几年我觉得我和我的孩子在共同的进步 嗯，怎么讲呢？就从前几天一件很小的事情吧，他们幼儿园有那个跳绳比赛最开始他是从不会跳绳到能跳几个绳，到1min能跳150 几个省，中途他会想到放弃，他会给自己找目标，告诉我，他在班上规标的目标是谁，他要干过他，但我知道这个目标很遥远。 他通过自己的努力几乎是能达到了。我觉得他很欣慰，他的韧性是让我看到了， 自信的他 嗯，这几年我们共同成长的方式是我觉得我以前是一个很暴躁的妈妈，我经常会骂她，嗯，甚至有时候我发脾气的时候会打她。 但是这几年我感觉， 我每次要生气的时候，他会告诉我，妈妈，你不是说了你不会发脾气吗 我感觉我真的会有所好转。所以我觉得孩子的努力进步也会投射到我自己身上？ 他想学英语，我想跟我慧，跟他一起学。 呃，也就是说 我觉得生了孩子他在改变我 而不是我在改变他， 公里 我觉得我们家衰仔的闪光点， 就是 我想要 对科学豆是他 我不是个意思， 我是我们家炫仔的闪光点，可能就是他不服输的精神， 嗯 就举个例吧， 有一次， 他早上跟我讲，妈妈今天回来我会给你拍1000 个篮球 我不信，因为我觉得他根本没办法完成，他连球都不怎么会拍， 然后晚上我回到家的时候，他拉着我说，妈妈跟着我练球吧，你帮我数数。那时我工作玩的很累，我不想帮他数，他在外面哭了。 嗯，我就在客厅陪他一起练习， 他完成了1200 多个，当时我真的是哭了， 因为我觉得， 他的韧性 让我 真的很佩服 就是他会为给自己找目标然后去完成的， 我了嗯 我觉得陪伴这个年龄段最重要的事情， 嗯，我觉得这个阶段的孩子更多的是。 给他拉更多的精致时光 陪他一起做他自己喜欢的事情，然后参与他，然后鼓励他， 认可他，赞美他， 是孩子最想要的，因为每个孩子都希望得到爸爸妈妈的肯定 对孩子的聪明嘴巴是虚空的， 嗯，好，那这样。 我觉得对轩仔，我对他童年的驱许，可能像主公妈妈一般，希望她快乐无忧无虑。但是 往往我们却忘了 我们自己的期许。在学习上可能会催促他 可能会拉着他，拽着他往前冲， 内心是想他无忧无虑， 呃，但是有时候网络表里不一。 如果让我重新定义对他童年的期许的话，我希望他上进， 也希望他学习热爱自己的事， 也是让他做自己热爱的事情， 你说这是哪个。 对罗马？ 没有共同做大班 我今天也刚， 没有，他只是2岁半的戏了。嗯，有点久 没有品没品嗯 喂好，我好， 呃，我觉得进入新的阶段小锤吧，我最大的感触应该是焦虑， 因为我在新安小学生上， 在大班的时候，现在已经疯狂的给他加课英语 数学等等 然后甚至我看到全班的同学都很卷，他们可能会在操前学习。 但是有时候。 我静下来的时候，我真的在想 随他吧 只要他开心就好，我们把节奏拉慢一点， 嗯，我觉得现在的审制。 瓶子 我觉得轩仔的粉择应该是坚韧， 还有就是乐于助人， 然后， 嗯 说实在哈 兼任吧，做一个人，然后还有就是司机部门的 机器小岛 好了得嗯，我觉得轩仔的品质的话，我在他身上可能看到的是坚韧的一面，然后还有他拾金不昧。 在 给自己设定目标的时候，可能他会努力的去做的，不是给我画笔 要有多少 像羊毛 嗯 我希望我的宝贝上小学过后，每天开开心心的，然后能够完成作业，去做自己热爱的事情。然后也希望他在小学期间把英语学好，去到自己想去的国家，然后去感受不一样的风土人情， 陪伴现在这么多年，哎，我觉得。 我最大的收获是如何做自己 也知道了，怎么去做好一个妈妈。虽然我不是最合格的妈妈 但是我觉得我真的很爱他， 嗯嗯，先生你好。 我是你6年过后的妈妈， 很高兴认识你已经有6年了， 嗯 谢谢你教我怎么做好我自己， 怎么讲呢？这6年可能我应该更感谢你陪伴我 而不是我一直在陪着你， 是你让我的生活变得很充实。虽然有时候会抱怨对你很累， 就像你说的那一句，妈妈，我永远最爱你， 我会给你预期， 感谢你 我觉得我是这个世界上最幸福的人 因为有一个小孩一直一直这么永远的爱我。 好，没电了。 亲爱的娟仔。 亲爱的轩仔",
-        "fileSha256": "f788cb2a6039967fa3c92c6f0d84e84d8c9a8730c7845994b794130e85c26265"
+        "fileSha256": "84089a7e204aa8b82d1893930326141e7d9d1955e09d0f5839a00ad11132e058"
     }
 }

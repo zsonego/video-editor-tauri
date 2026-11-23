@@ -16,6 +16,7 @@ test('source task and segment count survive reopening without caching candidates
   const store = createInterviewAvatarStore({ storage });
   const record = store.remember('/project/666', 'interview', 'source-task', result);
   assert.deepEqual(record.result.data.segments, [{}, {}]);
+  assert.deepEqual(record.sourceResult, result);
   record.avatars[0].submitted = true;
   record.avatars[0].avatarTaskId = 'avatar-task';
   record.avatars[0].mode = 'digital-avatar';
@@ -25,6 +26,7 @@ test('source task and segment count survive reopening without caching candidates
   assert.doesNotMatch(serialized, /https:|authorization|private transcript|digital-avatar|original_video|idx/);
   const restored = createInterviewAvatarStore({ storage }).get('/project/666', 'interview');
   assert.equal(restored.sourceTaskId, 'source-task');
+  assert.equal(restored.sourceResult, undefined);
   assert.equal(restored.avatars[0].submitted, true);
   assert.equal(restored.avatars[0].avatarTaskId, 'avatar-task');
   assert.equal(restored.avatars[0].loading, false);

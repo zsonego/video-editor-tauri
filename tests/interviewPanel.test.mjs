@@ -46,16 +46,26 @@ const render = compile(content.loc.source);
 function mountProperties({
   interview = true, locked = true, mode = 'original', loading = false,
   submitted = false, readOnly = false, acceptMode = true,
+  candidates = [], candidateIndex = 0, candidateLoading = false,
+  subSegments = [], sourceImported = true,
 } = {}) {
   const calls = [];
   const events = [];
   const props = reactive({
     interviewMode: mode, interviewAvatarLoading: loading,
     interviewAvatarSubmitted: submitted, projectReadOnly: readOnly,
+    interviewVideoCandidates: candidates,
+    interviewVideoCandidateIndex: candidateIndex,
+    interviewVideoCandidateLoading: candidateLoading,
+    interviewSubSegments: subSegments,
+    interviewSourceImported: sourceImported,
   });
   const emit = (name, value) => {
     events.push([name, value]);
     if (acceptMode && name === 'interview-mode-change') props.interviewMode = value;
+    if (name === 'interview-video-candidate-change') {
+      props.interviewVideoCandidateIndex = value;
+    }
   };
   const context = runInNewContext(`
     const isInterviewExpanded = ${bindingCode('isInterviewExpanded')};
@@ -64,14 +74,22 @@ function mountProperties({
     ${functionCode('isInterviewTabDisabled')}
     ${functionCode('setInterviewPreviewMode')}
     ${functionCode('handleInterviewTabKeydown')}
+    ${functionCode('handleInterviewVideoCandidateChange')}
+    ${functionCode('selectInterviewSubSegment')}
     ({ isInterviewExpanded, interviewPreviewMode, INTERVIEW_PREVIEW_TABS,
-      isInterviewTabDisabled, setInterviewPreviewMode, handleInterviewTabKeydown });
+      isInterviewTabDisabled, setInterviewPreviewMode, handleInterviewTabKeydown,
+      handleInterviewVideoCandidateChange, selectInterviewSubSegment });
   `, { ref, computed, props, emit });
   const bindings = {
     ...context,
     interviewSource: ref(interview),
     interviewAvatarLoading: computed(() => props.interviewAvatarLoading),
     interviewAvatarSubmitted: computed(() => props.interviewAvatarSubmitted),
+    interviewVideoCandidates: computed(() => props.interviewVideoCandidates),
+    interviewVideoCandidateIndex: computed(() => props.interviewVideoCandidateIndex),
+    interviewVideoCandidateLoading: computed(() => props.interviewVideoCandidateLoading),
+    interviewSubSegments: computed(() => props.interviewSubSegments),
+    interviewSourceImported: computed(() => props.interviewSourceImported),
     projectReadOnly: computed(() => props.projectReadOnly),
     propertiesLocked: ref(locked),
     isTransformExpanded: ref(true),
@@ -97,6 +115,7 @@ function mountProperties({
   return {
     container, bindings, calls, events, props,
     tab: (mode) => container.querySelector(`[data-interview-mode="${mode}"]`),
+    candidateSelect: () => container.querySelector('[aria-label="采访主片段选择"]'),
     cleanup() { app.unmount(); container.remove(); },
   };
 }
@@ -109,6 +128,88 @@ test('ordinary footage has no interview category and keeps its existing editable
     assert.equal(sections.length, 2);
     assert.deepEqual(sections.map((section) => section.querySelector('.section-name').textContent.trim()), ['变换', '美颜']);
     assert.ok(sections.every((section) => !section.hasAttribute('inert')));
+  } finally { ui.cleanup(); }
+});
+
+test('interview candidate dropdown emits zero-based candidate indexes', async () => {
+  const ui = mountProperties({
+    candidates: [
+      { index: 0, label: '视频切片1' },
+      { index: 1, label: '视频切片2' },
+      { index: 2, label: '视频切片3' },
+    ],
+  });
+  try {
+    const select = ui.candidateSelect();
+    assert.ok(select);
+    assert.equal(
+      select.closest('.interview-video-candidate-row').querySelector('.property-label').textContent.trim(),
+      '主片段选择',
+    );
+    assert.equal(
+      select.compareDocumentPosition(ui.container.querySelector('#interview-panel-original'))
+        & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+      dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    assert.deepEqual([...select.options].map((option) => option.textContent.trim()), [
+      '视频切片1', '视频切片2', '视频切片3',
+    ]);
+    assert.equal(select.value, '0');
+    select.value = '2';
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    await nextTick();
+    assert.deepEqual(ui.events.at(-1), ['interview-video-candidate-change', 2]);
+    assert.equal(select.value, '2');
+    ui.props.interviewVideoCandidateLoading = true;
+    await nextTick();
+    assert.equal(select.disabled, true);
+    assert.equal(select.getAttribute('aria-busy'), 'true');
+  } finally { ui.cleanup(); }
+});
+
+test('candidate dropdown and typed sub-segments render above tabs; only videos request preview', () => {
+  const ui = mountProperties({
+    candidates: [{ index: 0, label: '视频切片1' }],
+    subSegments: [
+      { id: 'audio-1', label: '子片段1', voiceOnly: true, selected: false },
+      { id: 'video-1', label: '子片段2', voiceOnly: false, selected: true },
+    ],
+  });
+  try {
+    const section = ui.container.querySelector('.interview-property-rows');
+    const select = ui.candidateSelect();
+    const list = section.querySelector('.interview-sub-segment-list');
+    const tabs = section.querySelector('.interview-preview-tabs');
+    assert.ok(select.compareDocumentPosition(list) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(list.compareDocumentPosition(tabs) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(section.querySelector('.interview-sub-segment-title').textContent.trim(), '子片段');
+    const items = [...list.querySelectorAll('.interview-sub-segment-item')];
+    assert.equal(items[0].disabled, true);
+    assert.match(items[0].getAttribute('aria-label'), /音频/);
+    assert.equal(items[1].disabled, false);
+    assert.equal(items[1].classList.contains('is-selected'), true);
+    items[0].click();
+    assert.equal(ui.events.some(([name]) => name === 'interview-sub-segment-select'), false);
+    items[1].click();
+    assert.deepEqual(ui.events.at(-1), ['interview-sub-segment-select', 'video-1']);
+  } finally { ui.cleanup(); }
+});
+
+test('before one-click import only sub-segments remain visible', () => {
+  const ui = mountProperties({
+    sourceImported: false,
+    candidates: [{ index: 0, label: '视频切片1' }],
+    subSegments: [
+      { id: 'video-1', label: '子片段', voiceOnly: false, selected: true },
+    ],
+  });
+  try {
+    const section = ui.container.querySelector('.interview-property-rows');
+    assert.equal(ui.candidateSelect(), null);
+    assert.equal(section.querySelector('.interview-preview-tabs'), null);
+    assert.equal(section.querySelector('.interview-sub-segment-item').textContent.includes('子片段'), true);
+    assert.equal(section.querySelector('#interview-panel-original').style.display, 'none');
+    assert.equal(section.querySelector('#interview-panel-digital-avatar').style.display, 'none');
   } finally { ui.cleanup(); }
 });
 
@@ -304,7 +405,7 @@ test('keyboard navigation skips the disabled avatar tab during loading or in rea
   }
 });
 
-test('Workspace passes selected interview identity independently of URL and online locks', () => {
+test('Workspace passes selected main-segment interview identity independently of URL and online locks', () => {
   const workspaceSource = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
   const { descriptor: workspaceDescriptor } = parse(workspaceSource);
   const workspaceScript = compileScript(workspaceDescriptor, { id: 'interview-panel-workspace-test' });
@@ -315,20 +416,15 @@ test('Workspace passes selected interview identity independently of URL and onli
     && prop.exp?.content.includes('selectedVideoKey')));
   const binding = workspaceScript.scriptSetupAst.filter((node) => node.type === 'VariableDeclaration')
     .flatMap((node) => node.declarations).find((node) => node.id.name === 'selectedVideoIsInterview');
-  const selectedVideoKey = ref('online-interview');
-  const videos = new Map([
-    ['online-interview', { generatedInterview: true, onlineOnly: true }],
-    ['local-interview', { generatedInterview: true, onlineOnly: false }],
-    ['ordinary', { generatedInterview: false, onlineOnly: true }],
-  ]);
+  const selectedInterviewMediaAssetId = ref('interview');
+  const selectedInterviewSegmentIndex = ref(0);
   const selected = runInNewContext(workspaceDescriptor.scriptSetup.content.slice(binding.init.start, binding.init.end), {
-    computed, selectedVideoKey, findTemplateVideoByKey: (key) => videos.get(key),
+    computed, selectedInterviewMediaAssetId, selectedInterviewSegmentIndex,
   });
   assert.equal(selected.value, true);
-  selectedVideoKey.value = 'local-interview';
-  assert.equal(selected.value, true);
-  selectedVideoKey.value = 'ordinary';
+  selectedInterviewSegmentIndex.value = -1;
   assert.equal(selected.value, false);
-  selectedVideoKey.value = 'missing';
+  selectedInterviewSegmentIndex.value = 1;
+  selectedInterviewMediaAssetId.value = '';
   assert.equal(selected.value, false);
 });
