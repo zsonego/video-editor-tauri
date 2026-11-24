@@ -81,6 +81,12 @@ import {
 } from '../utils/interviewVideoCandidates';
 import { renameCachedProjectTemplate } from '../utils/projectTitle';
 import {
+  acknowledgeFavoriteTemplateUpdates,
+  collectFavoriteTemplateUpdates,
+  formatFavoriteTemplateUpdateMessage,
+  isTemplateVersionOutdated,
+} from '../utils/favoriteTemplateUpdates';
+import {
   getProjectWorkspaceErrorMessage,
   isProjectWorkspaceMissingError,
 } from '../utils/projectWorkspace';
@@ -135,6 +141,8 @@ const NEWBORN_BEAUTY_CONFIRMATION_ENABLED = false;
 const PROJECT_MEDIA_PREPARATION_PROGRESS_EVENT =
   'project-media-preparation-progress';
 const PROJECT_MEDIA_PREPARATION_PROGRESS_SIZE = 5;
+const FAVORITE_TEMPLATE_UPDATE_NOTICE_STORAGE_KEY =
+  'aicut-favorite-template-update-notices-v1';
 
 // 模板列表、收藏列表及请求状态。
 const categories = ref([]);
@@ -932,6 +940,12 @@ function hideSubtitleClipText() {
 // 工程库、收藏夹和账户表单状态。
 const draftLibraryVisible = ref(false);
 const finishedLibraryVisible = ref(false);
+const favoriteTemplateUpdateNoticeVisible = ref(false);
+const favoriteTemplateUpdateItems = ref([]);
+const favoriteTemplateUpdateMessage = computed(() =>
+  formatFavoriteTemplateUpdateMessage(favoriteTemplateUpdateItems.value),
+);
+const projectTemplateUpdateNoticeVisible = ref(false);
 const draftFilter = ref('all');
 const activeFavoriteFilter = ref('all');
 const editingDraftId = ref('');
@@ -2560,12 +2574,57 @@ async function loadFavoriteTemplates() {
 
     favoriteTemplates.value = templates;
     syncTemplateFavoriteStates(templates);
+    checkFavoriteTemplateUpdates(templates);
   } catch (error) {
     favoriteTemplates.value = [];
     systemMessage.error(error?.message || '收藏模板加载失败');
   } finally {
     favoritesLoading.value = false;
   }
+}
+
+function readFavoriteTemplateUpdateAcknowledgements() {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(FAVORITE_TEMPLATE_UPDATE_NOTICE_STORAGE_KEY) || '{}',
+    );
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function checkFavoriteTemplateUpdates(templates) {
+  favoriteTemplateUpdateNoticeVisible.value = false;
+  favoriteTemplateUpdateItems.value = [];
+  const updates = collectFavoriteTemplateUpdates(
+    templates,
+    readFavoriteTemplateUpdateAcknowledgements(),
+  );
+  if (!updates.length) return;
+  favoriteTemplateUpdateItems.value = updates;
+  favoriteTemplateUpdateNoticeVisible.value = true;
+}
+
+function acknowledgeFavoriteTemplateUpdateNotice() {
+  try {
+    const acknowledged = acknowledgeFavoriteTemplateUpdates(
+      readFavoriteTemplateUpdateAcknowledgements(),
+      favoriteTemplateUpdateItems.value,
+    );
+    localStorage.setItem(
+      FAVORITE_TEMPLATE_UPDATE_NOTICE_STORAGE_KEY,
+      JSON.stringify(acknowledged),
+    );
+  } catch (error) {
+    console.error('[favorite-template-update] acknowledgement save failed:', error);
+    systemMessage.error('模板更新提示记录失败，请稍后重试');
+    return;
+  }
+  favoriteTemplateUpdateNoticeVisible.value = false;
+  favoriteTemplateUpdateItems.value = [];
 }
 
 async function toggleTemplateFavorite(template) {
@@ -8232,10 +8291,11 @@ async function activateDraftProjectWorkspace(
 async function openDraftProject(projectId) {
   if (blockWhileMaterialImporting()) return;
   if (!projectId || draftOpeningId.value) return;
-  if (!(await saveProjectAudioBeforeLeaving())) return;
 
   draftOpeningId.value = String(projectId);
+  projectTemplateUpdateNoticeVisible.value = false;
   try {
+    if (!(await saveProjectAudioBeforeLeaving())) return;
     const response = await getProjectDetail({
       projectId: normalizeBackendId(projectId),
     });
@@ -8249,6 +8309,12 @@ async function openDraftProject(projectId) {
     if (!detailProjectId || !templateId) {
       throw new Error('工程详情缺少工程 ID 或模板 ID');
     }
+    const shouldShowTemplateUpdateNotice =
+      normalizeProjectStatus(detail.status) === 'editing' &&
+      isTemplateVersionOutdated(
+        detail.templateVersion,
+        detail.latestTemplateVersion,
+      );
 
     const isNewbornTemplate = await getTemplateNewbornStatus(templateId);
 
@@ -8279,6 +8345,8 @@ async function openDraftProject(projectId) {
       workspace,
     );
     activeTemplateIsNewborn.value = isNewbornTemplate;
+    projectTemplateUpdateNoticeVisible.value =
+      shouldShowTemplateUpdateNotice;
   } catch (error) {
     if (isProjectWorkspaceMissingError(error)) {
       systemMessage.warning('本地工程已被删除');
@@ -8303,7 +8371,13 @@ function showFinishedLibrary() {
 }
 
 function hideFinishedLibrary() {
+  favoriteTemplateUpdateNoticeVisible.value = false;
+  favoriteTemplateUpdateItems.value = [];
   goHome();
+}
+
+function acknowledgeProjectTemplateUpdateNotice() {
+  projectTemplateUpdateNoticeVisible.value = false;
 }
 
 function filterFavorites(filterKey) {
@@ -13230,6 +13304,21 @@ onBeforeUnmount(() => {
             >
               {{ statusMeta(project.status).label }}
             </div>
+            <div
+              v-if="draftOpeningId === String(project.id)"
+              class="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-black/65 text-white backdrop-blur-[2px]"
+              role="status"
+              aria-live="polite"
+              @click.stop
+              @pointerdown.stop
+            >
+              <AppIcon
+                name="progress_activity"
+                :size="30"
+                class="start-editing-spinner text-electric-blue"
+              />
+              <span class="text-xs font-bold">正在打开工程...</span>
+            </div>
             <button
               v-if="!draftBatchDeleteMode && getDraftProjectDeleteId(project)"
               class="absolute bottom-3 right-3 z-20 flex h-6 w-6 items-center justify-center rounded bg-[#ec4034] text-white"
@@ -13372,6 +13461,80 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
+    </div>
+    <div
+      v-if="favoriteTemplateUpdateNoticeVisible"
+      class="fixed inset-0 z-[460] flex items-center justify-center bg-black/65 p-5 backdrop-blur-[3px]"
+    >
+      <section
+        class="w-full max-w-md rounded-2xl border border-white/10 bg-surface-container-highest p-8 text-center shadow-2xl modal-pop-in"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="favorite-template-update-title"
+        aria-describedby="favorite-template-update-message"
+      >
+        <div
+          class="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-xl bg-electric-blue/15 text-electric-blue"
+        >
+          <AppIcon name="sync_problem" :size="28" />
+        </div>
+        <h3
+          id="favorite-template-update-title"
+          class="text-lg font-black text-white"
+        >
+          模板更新提示
+        </h3>
+        <p
+          id="favorite-template-update-message"
+          class="mt-3 break-words text-sm leading-6 text-on-surface-variant"
+        >
+          {{ favoriteTemplateUpdateMessage }}
+        </p>
+        <button
+          class="mt-7 w-full rounded-xl bg-electric-blue py-2.5 text-sm font-bold text-white transition-all hover:brightness-110 active:scale-[0.98]"
+          type="button"
+          @click="acknowledgeFavoriteTemplateUpdateNotice"
+        >
+          知道了
+        </button>
+      </section>
+    </div>
+    <div
+      v-if="projectTemplateUpdateNoticeVisible"
+      class="fixed inset-0 z-[460] flex items-center justify-center bg-black/65 p-5 backdrop-blur-[3px]"
+    >
+      <section
+        class="w-full max-w-md rounded-2xl border border-white/10 bg-surface-container-highest p-8 text-center shadow-2xl modal-pop-in"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="project-template-update-title"
+        aria-describedby="project-template-update-message"
+      >
+        <div
+          class="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-xl bg-electric-blue/15 text-electric-blue"
+        >
+          <AppIcon name="sync_problem" :size="28" />
+        </div>
+        <h3
+          id="project-template-update-title"
+          class="text-lg font-black text-white"
+        >
+          模板更新提示
+        </h3>
+        <p
+          id="project-template-update-message"
+          class="mt-3 break-words text-sm leading-6 text-on-surface-variant"
+        >
+          当前工程对应模板版本已更新
+        </p>
+        <button
+          class="mt-7 w-full rounded-xl bg-electric-blue py-2.5 text-sm font-bold text-white transition-all hover:brightness-110 active:scale-[0.98]"
+          type="button"
+          @click="acknowledgeProjectTemplateUpdateNotice"
+        >
+          我知道了
+        </button>
+      </section>
     </div>
   </div>
 </template>
