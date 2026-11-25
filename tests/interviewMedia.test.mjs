@@ -201,7 +201,7 @@ const bindingCode = (name) => {
   return descriptor.scriptSetup.content.slice(node.init.start, node.init.end);
 };
 
-test('interview narration track volume queues every segment and keeps ordinary narration unchanged', () => {
+test('interview narration track volume queues every segment', () => {
   const patches = [];
   const trackVolumes = reactive({ 'narration-audio': 37 });
   const interviewSegmentGroups = ref([
@@ -225,19 +225,64 @@ test('interview narration track volume queues every segment and keeps ordinary n
   }, {
     mediaAssetId: 'same', segmentIndex: 1, volume: 37,
   }] }]);
+});
 
-  interviewSegmentGroups.value = [];
-  trackVolumes['narration-audio'] = 65;
-  persistAudioVolume('narration-audio');
-  assert.deepEqual(JSON.parse(JSON.stringify(patches[1])), { recordingVolume: 65 });
+test('ordinary track volume updates each clip and single clip edits keep the track value', () => {
+  const patches = [];
+  const trackVolumes = reactive({ 'narration-audio': 1, a: 20, b: 40 });
+  const narrationTimelineClips = ref([
+    { id: 'a', xmlIndex: 0, startTimeMs: 0, endTimeMs: 1000 },
+    { id: 'b', xmlIndex: 1, startTimeMs: 2000, endTimeMs: 3000 },
+  ]);
+  const previewPlayer = { volume: 0 };
+  const { adjustTrackVolume, setTrackVolumeFromClientY } = runInNewContext(
+    [
+      'persistAudioVolume',
+      'getNarrationTrackClipVolume',
+      'syncNarrationAudioPreviewVolume',
+      'adjustTrackVolume',
+      'setTrackVolumeFromClientY',
+    ].map(functionCode).concat('({ adjustTrackVolume, setTrackVolumeFromClientY })').join('\n'),
+    {
+      trackVolumes,
+      narrationTimelineClips,
+      normalizeAudioVolume,
+      interviewSegmentGroups: ref([]),
+      projectAudioControlsLocked: ref(false),
+      activeTrackVolumeId: ref('narration-audio'),
+      trackVolumeProgressRef: ref({ getBoundingClientRect: () => ({ height: 100, bottom: 100 }) }),
+      narrationAudioPreviewPlayer: previewPlayer,
+      narrationAudioPreviewClipId: 'a',
+      narrationTrackPlayer: null,
+      queueProjectAudioPatch: (patch) => patches.push(JSON.parse(JSON.stringify(patch))),
+    },
+  );
+  setTrackVolumeFromClientY(40);
+  assert.deepEqual({ ...trackVolumes }, { 'narration-audio': 60, a: 60, b: 60 });
+  assert.deepEqual(patches[0], { recordingVolume: 60, clipUpdates: [
+    { index: 0, startTimeMs: 0, endTimeMs: 1000, volume: 60 },
+    { index: 1, startTimeMs: 2000, endTimeMs: 3000, volume: 60 },
+  ] });
+  assert.equal(previewPlayer.volume, 0.6);
+
+  adjustTrackVolume('a', -1);
+  assert.deepEqual({ ...trackVolumes }, { 'narration-audio': 60, a: 59, b: 60 });
+  assert.deepEqual(patches[1], { clipUpdates: [
+    { index: 0, startTimeMs: 0, endTimeMs: 1000, volume: 59 },
+  ] });
+  assert.equal(previewPlayer.volume, 0.59);
+  adjustTrackVolume('narration-audio', 1);
+  assert.deepEqual({ ...trackVolumes }, { 'narration-audio': 61, a: 61, b: 61 });
+  assert.equal(previewPlayer.volume, 0.61);
 });
 
 test('interview track playback uses the one overall track volume and segment popup has no slider', () => {
   const getNarrationTrackClipVolume = runInNewContext(
     `${functionCode('getNarrationTrackClipVolume')}\ngetNarrationTrackClipVolume`,
-    { trackVolumes: reactive({ 'narration-audio': 50 }) },
+    { trackVolumes: reactive({ 'narration-audio': 50, 'narration-clip-1': 30 }), normalizeAudioVolume },
   );
   assert.equal(getNarrationTrackClipVolume({ segmentId: 'segment-1', segmentVolume: 12 }), 0.5);
+  assert.equal(getNarrationTrackClipVolume({ id: 'narration-clip-1' }), 0.3);
   assert.doesNotMatch(source, /interview-segment-volume-row/);
 });
 

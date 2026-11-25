@@ -540,7 +540,7 @@ test('only special=true uses the hash-only cache action; hidden alone no longer 
 });
 
 for (const name of ['parseTemplateSegments', 'parseTemplateSegmentsFromText']) {
-  test(`${name} reads special classification and preserves individual hidden assets`, () => {
+  test(`${name} counts visible default assets for ordinary and interview categories`, () => {
     const xml = `<xmeml><template>
       <media-asset special="true" id="interview" name="店内采访"></media-asset>
       <media-asset hidden="true" id="legacy" name="旧分类"><default-asset>
@@ -549,7 +549,12 @@ for (const name of ['parseTemplateSegments', 'parseTemplateSegmentsFromText']) {
       </default-asset></media-asset>
       <media-assets id="group" name="分组">
         <media-asset special=" TRUE " hidden="true" id="grouped-special" name="特殊分类">
-          <default-asset><asset id="ignored" filepath="ignored.mp4" /></default-asset>
+          <segments duration="1000"><subSegments voiceOnly="true" /></segments>
+          <default-asset>
+            <asset id="first" filepath="first.mp4" />
+            <asset id="second" filepath="" />
+            <asset id="hidden-interview" hidden="true" filepath="hidden.mp4" />
+          </default-asset>
         </media-asset>
         <media-asset special="false" hidden="true" id="normal" name="普通分类">
           <default-asset><asset id="normal-video" filepath="normal.mp4" /></default-asset>
@@ -565,7 +570,7 @@ for (const name of ['parseTemplateSegments', 'parseTemplateSegmentsFromText']) {
     assert.equal(byId.legacy.count, 1);
     assert.equal(byId.legacy.defaultAssets[0].id, 'visible');
     assert.equal(byId['grouped-special'].special, true);
-    assert.equal(byId['grouped-special'].count, 0);
+    assert.equal(byId['grouped-special'].count, 2);
     assert.equal(byId['grouped-special'].parentGroupId, 'group');
     assert.equal(byId.normal.special, false);
     assert.equal(byId.normal.count, 1);

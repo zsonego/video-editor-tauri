@@ -86,13 +86,15 @@ test('expectTime ignores invalid intervals and returns zero without recording cl
   }
 });
 
-const plan = { type: 1, clips: [{ id: 'clip-0', startTimeMs: 5000, endTimeMs: 8000, options: [
+const plan = { type: '4', clips: [{ id: 'clip-0', startTimeMs: 5000, endTimeMs: 8000, options: [
   { id: 'a', audioUrl: 'https://example.test/a.mp3' },
   { id: 'b', audioUrl: 'https://example.test/b.mp3' },
 ] }] };
 
 test('new narration defaults to first choice; saved downloaded choice and volume survive re-open', () => {
   const [initial] = restoreNarrationAudio(plan, null);
+  assert.equal(initial.selectable, true);
+  assert.equal(initial.options.length, 2);
   assert.equal(initial.selectedOptionId, 'a');
   assert.equal(initial.filepath, 'https://example.test/a.mp3');
   const [restored] = restoreNarrationAudio(plan, { clips: [{ startTimeMs: 5000, endTimeMs: 8000, optionId: 'b', filepath: '/project/media/b.mp3', volume: 0 }] });
@@ -102,6 +104,24 @@ test('new narration defaults to first choice; saved downloaded choice and volume
   const [changed] = restoreNarrationAudio(plan, { clips: [{ startTimeMs: 0, endTimeMs: 1000, optionId: 'b', filepath: '/old.mp3', volume: 20 }] });
   assert.equal(changed.selectedOptionId, 'a');
   assert.equal(changed.volume, 100);
+});
+
+test('fixed narration types select the first audio even when an older selection was saved', () => {
+  const saved = { clips: [{
+    startTimeMs: 5000, endTimeMs: 8000, optionId: 'b',
+    filepath: '/project/media/b.mp3', volume: 25,
+  }] };
+  for (const type of [1, 2, 3]) {
+    const [clip] = restoreNarrationAudio({ ...plan, type }, saved);
+    assert.equal(clip.selectable, false);
+    assert.equal(clip.selectedOptionId, 'a');
+    assert.equal(clip.filepath, 'https://example.test/a.mp3');
+    assert.equal(clip.volume, 25);
+  }
+  saved.clips[0].optionId = 'a';
+  saved.clips[0].filepath = '/project/media/a.mp3';
+  const [restored] = restoreNarrationAudio({ ...plan, type: 1 }, saved);
+  assert.equal(restored.filepath, '/project/media/a.mp3');
 });
 
 const interval = { index: 0, startTimeMs: 5000, endTimeMs: 8000 };

@@ -532,12 +532,9 @@ function stopNarrationAudioPreview() {
 
 function syncNarrationAudioPreviewVolume() {
   if (narrationAudioPreviewPlayer) {
-    const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
-    const clipVolume = Number(trackVolumes[narrationAudioPreviewClipId] ?? 100);
-    narrationAudioPreviewPlayer.volume = Math.max(
-      0,
-      Math.min(1, (rowVolume * clipVolume) / 10000),
-    );
+    narrationAudioPreviewPlayer.volume = getNarrationTrackClipVolume({
+      id: narrationAudioPreviewClipId,
+    });
   }
   narrationTrackPlayer?.syncVolume();
 }
@@ -641,15 +638,10 @@ async function getNarrationTrackFallbackSource(clip, { attempt = 0 } = {}) {
 }
 
 function getNarrationTrackClipVolume(clip) {
-  const rowVolume = Number(trackVolumes['narration-audio'] ?? 100);
-  if (clip?.segmentId) {
-    return Math.max(0, Math.min(1, rowVolume / 100));
+  if (clip?.segmentId || clip?.mediaType === 'video' || clip?.voiceOnly === false) {
+    return normalizeAudioVolume(trackVolumes['narration-audio']) / 100;
   }
-  if (clip?.mediaType === 'video' || clip?.voiceOnly === false) {
-    return Math.max(0, Math.min(1, rowVolume / 100));
-  }
-  const clipVolume = Number(trackVolumes[clip?.id] ?? clip?.volume ?? 100);
-  return Math.max(0, Math.min(1, (rowVolume * clipVolume) / 10000));
+  return normalizeAudioVolume(trackVolumes[clip?.id] ?? clip?.volume) / 100;
 }
 
 function createNarrationTrackMedia(clip) {
@@ -812,8 +804,8 @@ function adjustTrackVolume(trackId, change) {
   if (projectAudioControlsLocked.value) return;
   const currentVolume = Number(trackVolumes[trackId]) || 0;
   trackVolumes[trackId] = Math.min(100, Math.max(0, currentVolume + change));
-  syncNarrationAudioPreviewVolume();
   persistAudioVolume(trackId);
+  syncNarrationAudioPreviewVolume();
 }
 
 function setTrackVolumeFromClientY(clientY) {
@@ -827,8 +819,8 @@ function setTrackVolumeFromClientY(clientY) {
     ? Math.max(0, Math.min(1, (rect.bottom - clientY) / rect.height))
     : 0;
   trackVolumes[targetId] = Math.round(ratio * 100);
-  syncNarrationAudioPreviewVolume();
   persistAudioVolume(targetId);
+  syncNarrationAudioPreviewVolume();
 }
 
 function startTrackVolumeDrag(event) {
@@ -1330,7 +1322,9 @@ const importSegments = computed(() =>
   visibleSegments.value.map((segment, index) => {
     const id = `${activeTemplateName.value || 'template'}-${index}-${segment.name}`;
     const state = segmentImportState[id] || {};
-    const count = Number(segment.count) || 0;
+    const requiredMaterialCount = Number(segment.count) || 0;
+    // 店内采访通过独立入口导入，素材统计不代表普通导入槽位。
+    const count = segment.special ? 0 : requiredMaterialCount;
     const videos = state.videos || [];
     const remainingCount = Array.from(
       { length: count },
@@ -1341,6 +1335,7 @@ const importSegments = computed(() =>
       ...segment,
       id,
       count,
+      requiredMaterialCount,
       imported: Boolean(state.imported),
       videos,
       remainingCount,
@@ -2812,7 +2807,16 @@ function persistAudioVolume(trackId) {
         })),
       });
     } else {
-      queueProjectAudioPatch({ recordingVolume: volume });
+      const clipUpdates = narrationTimelineClips.value.map((clip) => {
+        trackVolumes[clip.id] = volume;
+        return {
+          index: clip.xmlIndex,
+          startTimeMs: clip.startTimeMs,
+          endTimeMs: clip.endTimeMs,
+          volume,
+        };
+      });
+      queueProjectAudioPatch({ recordingVolume: volume, clipUpdates });
     }
   } else {
     const clip = narrationTimelineClips.value.find((item) => item.id === trackId);
@@ -10185,7 +10189,7 @@ function parseMediaAssetElement(mediaAsset, index, parentGroup = null) {
     name,
     special,
     shot: comment,
-    count: special ? 0 : defaultAssets.length,
+    count: defaultAssets.length,
     segments: segmentItems,
     segmentCount: segmentItems.length,
     durationRange: formatMaterialDurationRange(minDuration, maxDuration),
@@ -10327,7 +10331,7 @@ function parseMediaAssetText(match, index, parentGroup = null) {
     segmentCount,
     segments,
     shot: getElementText(body, 'comment'),
-    count: special ? 0 : defaultAssets.length,
+    count: defaultAssets.length,
     durationRange: formatMaterialDurationRange(
       getElementText(body, 'minDuration'),
       getElementText(body, 'maxDuration'),
@@ -11291,7 +11295,7 @@ onBeforeUnmount(() => {
                         <div class="flex justify-between text-[10px]">
                           <span class="text-on-surface-variant">所需素材:</span>
                           <span class="text-electric-blue font-bold"
-                            >{{ segment.count }} 个视频</span
+                            >{{ segment.requiredMaterialCount }} 个视频</span
                           >
                         </div>
                         <div class="flex justify-between text-[10px]">
@@ -12212,53 +12216,30 @@ onBeforeUnmount(() => {
                                     '暂无音频'
                                   }}
                                 </span>
-                                <span
-                                  v-if="clip.volumeAdjustable !== false"
-                                  class="clip-volume-icon"
-                                  :class="{
-                                    'is-active': activeTrackVolumeId === clip.id,
-                                  }"
-                                  role="button"
-                                  tabindex="0"
-                                  :aria-label="`${clip.name}音量设置`"
-                                  :title="`${clip.name}音量设置`"
-                                  @click.stop="
-                                    toggleTrackVolumePopup(clip.id, $event)
-                                  "
-                                  @keydown.enter.stop.prevent="
-                                    toggleTrackVolumePopup(clip.id, $event)
-                                  "
-                                  @pointerdown.stop
-                                >
-                                  <AppIcon name="audio_settings" :size="12" />
-                                </span>
                                 <AppIcon name="expand_more" :size="11" />
                               </button>
                               <span v-else class="audio-fixed-clip-name">
                                 <span class="audio-fixed-clip-label">
-                                  {{ clip.name }}
-                                </span>
-                                <span
-                                  v-if="clip.volumeAdjustable !== false"
-                                  class="clip-volume-icon"
-                                  :class="{
-                                    'is-active': activeTrackVolumeId === clip.id,
-                                  }"
-                                  role="button"
-                                  tabindex="0"
-                                  :aria-label="`${clip.name}音量设置`"
-                                  :title="`${clip.name}音量设置`"
-                                  @click.stop="
-                                    toggleTrackVolumePopup(clip.id, $event)
-                                  "
-                                  @keydown.enter.stop.prevent="
-                                    toggleTrackVolumePopup(clip.id, $event)
-                                  "
-                                  @pointerdown.stop
-                                >
-                                  <AppIcon name="audio_settings" :size="12" />
+                                  {{
+                                    clip.options?.[0]?.label || clip.name
+                                  }}
                                 </span>
                               </span>
+                              <button
+                                v-if="clip.volumeAdjustable !== false"
+                                type="button"
+                                class="clip-volume-icon"
+                                :class="{
+                                  'is-active': activeTrackVolumeId === clip.id,
+                                }"
+                                :disabled="projectAudioControlsLocked"
+                                :aria-label="`${clip.name}音量设置`"
+                                :title="`${clip.name}音量设置`"
+                                @click.stop="toggleTrackVolumePopup(clip.id, $event)"
+                                @pointerdown.stop
+                              >
+                                <AppIcon name="audio_settings" :size="12" />
+                              </button>
                             </div>
                           </div>
                         </template>

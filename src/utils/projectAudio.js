@@ -52,13 +52,17 @@ export function getNarrationExpectedTimeMs(xmlContent, Parser = globalThis.DOMPa
 }
 
 export function restoreNarrationAudio(plan, savedRecording) {
+  const selectable = String(plan.type ?? '').trim() === '4';
   return plan.clips.map((clip, index) => {
     const saved = savedRecording?.clips?.[index];
     const sameTime = saved?.startTimeMs === clip.startTimeMs && saved?.endTimeMs === clip.endTimeMs;
-    const restored = sameTime && clip.options.find((option) => option.id === saved.optionId || option.audioUrl === saved.filepath);
-    const selected = restored || clip.options[0];
+    const options = selectable ? clip.options : clip.options.slice(0, 1);
+    const restored = sameTime && options.find((option) => option.id === saved.optionId || option.audioUrl === saved.filepath);
+    const selected = restored || options[0];
     return {
       ...clip,
+      options,
+      selectable,
       xmlIndex: index,
       selectedOptionId: selected?.id || '',
       volume: sameTime ? saved.volume : 100,
