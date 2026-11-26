@@ -428,6 +428,7 @@ watch(
 const timelinePulse = ref(false);
 const activeAudioDropdownClipId = ref('');
 const hoveredAudioOption = ref(null);
+const hoveredNarrationClipText = ref(null);
 const activeNarrationAudioOptions = computed(() =>
   getNarrationAudioOptions(activeAudioDropdownClipId.value),
 );
@@ -497,6 +498,35 @@ function getSelectedNarrationAudio(clipId) {
     options[0] ||
     null
   );
+}
+
+function showNarrationClipText(clip, event) {
+  if (clip.selectable !== false) return;
+  const text = clip.options?.[0]?.audioText?.trim();
+  if (!text) return;
+
+  const rect = event.currentTarget.getBoundingClientRect();
+  const gap = 8;
+  const width = Math.min(230, window.innerWidth - gap * 2);
+  const spaceAbove = rect.top - gap * 2;
+  const spaceBelow = window.innerHeight - rect.bottom - gap * 2;
+  const above = spaceAbove >= spaceBelow;
+
+  hoveredNarrationClipText.value = {
+    name: clip.name,
+    text,
+    style: {
+      width: `${width}px`,
+      left: `${Math.max(gap, Math.min(rect.left, window.innerWidth - width - gap))}px`,
+      ...(above
+        ? { bottom: `${window.innerHeight - rect.top + gap}px` }
+        : { top: `${rect.bottom + gap}px` }),
+    },
+  };
+}
+
+function hideNarrationClipText() {
+  hoveredNarrationClipText.value = null;
 }
 
 function selectNarrationAudio(clipId, option) {
@@ -733,6 +763,7 @@ async function toggleNarrationTrackPlayback() {
 
 function toggleTrackVolumePopup(trackId, event) {
   if (projectAudioControlsLocked.value) return;
+  hideNarrationClipText();
   const willOpen = activeTrackVolumeId.value !== trackId;
   activeTrackVolumeId.value = willOpen ? trackId : '';
   activeAudioDropdownClipId.value = '';
@@ -2726,6 +2757,7 @@ function resetNarrationScenePlan() {
   narrationScenePlanError.value = '';
   activeAudioDropdownClipId.value = '';
   hoveredAudioOption.value = null;
+  hideNarrationClipText();
   activeTrackVolumeId.value = '';
   hideInterviewSegmentPopup();
   audioTimelinePlayheadTime.value = 0;
@@ -6193,6 +6225,7 @@ function selectVideoForTimeline(video, styleName = '') {
 }
 
 function toggleTimelineContainer() {
+  hideNarrationClipText();
   timelineCollapsed.value = !timelineCollapsed.value;
   nextTick(schedulePlayerResize);
 }
@@ -10710,6 +10743,7 @@ function formatFileSize(value) {
 function handleWorkspaceClick() {
   activeAudioDropdownClipId.value = '';
   hoveredAudioOption.value = null;
+  hideNarrationClipText();
   hoveredSubtitleClip.value = null;
   activeTrackVolumeId.value = '';
   hideInterviewSegmentPopup();
@@ -10721,6 +10755,7 @@ onMounted(() => {
   document.title = resolveDeployTitle('艾咔 · AICut - 视频快速剪辑软件');
   document.documentElement.classList.add('dark');
   window.addEventListener('resize', schedulePlayerResize);
+  window.addEventListener('resize', hideNarrationClipText);
   if (window.ResizeObserver) {
     playerResizeObserver = new ResizeObserver(schedulePlayerResize);
     nextTick(() => {
@@ -10764,6 +10799,7 @@ onBeforeUnmount(() => {
   cacheCurrentVideoTimelineState();
   document.documentElement.classList.remove('dark');
   window.removeEventListener('resize', schedulePlayerResize);
+  window.removeEventListener('resize', hideNarrationClipText);
   if (exportInterval) {
     clearInterval(exportInterval);
   }
@@ -12051,6 +12087,7 @@ onBeforeUnmount(() => {
                 <div
                   class="track-area custom-scrollbar overflow-x-auto"
                   style="background: #030d25; padding: 40px 12px 12px"
+                  @scroll.passive="hideNarrationClipText"
                 >
                   <div class="timeline-editor-tracks">
                     <div class="audio-timeline-ruler-row">
@@ -12184,8 +12221,32 @@ onBeforeUnmount(() => {
                             class="editor-track-clip audio-track-clip"
                             :class="`is-${clip.tone}`"
                             :style="clip.style"
+                            @mouseenter="showNarrationClipText(clip, $event)"
+                            @mouseleave="hideNarrationClipText"
                           >
                             <div class="audio-clip-content">
+                              <button
+                                v-if="clip.selectable === false"
+                                type="button"
+                                class="audio-option-play-icon narration-clip-play-icon"
+                                :disabled="!clip.options[0]?.audioUrl"
+                                :aria-label="
+                                  narrationAudioPreviewKey === `${clip.id}:${clip.options[0]?.id}`
+                                    ? `停止试听${clip.name}`
+                                    : `试听${clip.name}`
+                                "
+                                @click.stop="toggleNarrationAudioPreview(clip.id, clip.options[0])"
+                                @pointerdown.stop
+                              >
+                                <AppIcon
+                                  :name="
+                                    narrationAudioPreviewKey === `${clip.id}:${clip.options[0]?.id}`
+                                      ? 'pause'
+                                      : 'play_arrow'
+                                  "
+                                  :size="12"
+                                />
+                              </button>
                               <button
                                 v-if="trackRow.selectable && clip.selectable !== false"
                                 type="button"
@@ -12427,6 +12488,21 @@ onBeforeUnmount(() => {
                             }}
                           </p>
                         </div>
+                      </div>
+                    </Teleport>
+
+                    <Teleport to="body">
+                      <div
+                        v-if="hoveredNarrationClipText"
+                        class="audio-option-text-popup narration-clip-text-popup"
+                        :style="hoveredNarrationClipText.style"
+                        role="tooltip"
+                      >
+                        <div class="audio-option-text-popup-heading">
+                          <AppIcon name="description" :size="14" />
+                          <span>{{ hoveredNarrationClipText.name }}</span>
+                        </div>
+                        <p>{{ hoveredNarrationClipText.text }}</p>
                       </div>
                     </Teleport>
 
@@ -14210,6 +14286,13 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
+.narration-clip-play-icon {
+  width: 18px;
+  height: 100%;
+  flex: 0 0 18px;
+  color: inherit;
+}
+
 .audio-option-text-popup {
   position: absolute;
   top: 0;
@@ -14248,6 +14331,18 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 10px;
   line-height: 1.55;
+}
+
+.narration-clip-text-popup {
+  position: fixed;
+  inset: auto;
+  z-index: 1001;
+  pointer-events: none;
+}
+
+.narration-clip-text-popup p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .editor-track-clip-name {
