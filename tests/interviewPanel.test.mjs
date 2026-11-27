@@ -42,10 +42,40 @@ const hasClass = (node, value) => node.props?.some((prop) =>
 const content = findNode(descriptor.template.ast, (node) => hasClass(node, 'properties-content'));
 assert.ok(content, 'render the real component properties content');
 const render = compile(content.loc.source);
+const footer = findNode(descriptor.template.ast, (node) => hasClass(node, 'properties-footer'));
+assert.ok(footer, 'render the real component properties footer');
+const renderFooter = compile(footer.loc.source);
+
+function mountFooter({ readOnly = true, editAgainVisible = false } = {}) {
+  const events = [];
+  const bindings = {
+    projectReadOnly: ref(readOnly),
+    editAgainVisible: ref(editAgainVisible),
+    materialResetLoading: ref(false),
+    onlineSource: ref(false),
+    editAgainLoading: ref(false),
+    propertiesLocked: ref(true),
+    isReady: ref(true),
+    previewLoading: ref(false),
+    applyLoading: ref(false),
+    beautyPreviewVideoSource: ref(''),
+    emit: (...args) => events.push(args),
+    requestFooterPrimaryAction() {},
+  };
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const app = createApp({ setup: () => bindings, render: renderFooter });
+  app.mount(container);
+  return {
+    container,
+    events,
+    cleanup() { app.unmount(); container.remove(); },
+  };
+}
 
 function mountProperties({
   interview = true, locked = true, mode = 'original', loading = false,
-  submitted = false, readOnly = false, acceptMode = true,
+  submitted = false, readOnly = false, editAgainVisible = false, acceptMode = true,
   candidates = [], candidateIndex = 0, candidateLoading = false,
   subSegments = [], sourceImported = true,
 } = {}) {
@@ -54,6 +84,7 @@ function mountProperties({
   const props = reactive({
     interviewMode: mode, interviewAvatarLoading: loading,
     interviewAvatarSubmitted: submitted, projectReadOnly: readOnly,
+    editAgainVisible,
     interviewVideoCandidates: candidates,
     interviewVideoCandidateIndex: candidateIndex,
     interviewVideoCandidateLoading: candidateLoading,
@@ -91,6 +122,7 @@ function mountProperties({
     interviewSubSegments: computed(() => props.interviewSubSegments),
     interviewSourceImported: computed(() => props.interviewSourceImported),
     projectReadOnly: computed(() => props.projectReadOnly),
+    editAgainVisible: computed(() => props.editAgainVisible),
     propertiesLocked: ref(locked),
     isTransformExpanded: ref(true),
     isBeautyExpanded: ref(true),
@@ -322,6 +354,28 @@ test('read-only projects prevent avatar generation but keep original selection a
     await nextTick();
     assert.equal(heading.getAttribute('aria-expanded'), 'false');
   } finally { ui.cleanup(); }
+});
+
+test('read-only projects only show edit again when the parent marks it visible', () => {
+  const hidden = mountFooter({ readOnly: true, editAgainVisible: false });
+  try {
+    assert.equal(
+      Array.from(hidden.container.querySelectorAll('button')).some(
+        (button) => button.textContent.trim() === '再次编辑',
+      ),
+      false,
+    );
+  } finally { hidden.cleanup(); }
+
+  const visible = mountFooter({ readOnly: true, editAgainVisible: true });
+  try {
+    assert.equal(
+      Array.from(visible.container.querySelectorAll('button')).some(
+        (button) => button.textContent.trim() === '再次编辑',
+      ),
+      true,
+    );
+  } finally { visible.cleanup(); }
 });
 
 test('the interview heading collapses and opens while locked, retaining the selected tab', async () => {

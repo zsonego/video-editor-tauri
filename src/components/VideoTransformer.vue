@@ -28,6 +28,7 @@ const props = defineProps({
   applyLoading: { type: Boolean, default: false },
   propertiesLocked: { type: Boolean, default: false },
   projectReadOnly: { type: Boolean, default: false },
+  editAgainVisible: { type: Boolean, default: false },
   editAgainLoading: { type: Boolean, default: false },
   materialResetLoading: { type: Boolean, default: false },
   canvasWidth: { type: Number, default: 960 },
@@ -2046,7 +2047,7 @@ defineExpose({
             {{ materialResetLoading ? '编辑中…' : '编辑' }}
           </button>
           <button
-            v-if="projectReadOnly"
+            v-if="projectReadOnly && editAgainVisible"
             class="property-footer-button property-footer-button-primary"
             type="button"
             :disabled="editAgainLoading"

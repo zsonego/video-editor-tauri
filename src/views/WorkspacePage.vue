@@ -310,6 +310,7 @@ let narrationAudioPreviewGeneration = 0;
 const narrationTrackPlaying = ref(false);
 let narrationTrackPlayer = null;
 const activeProjectExported = ref(false);
+const activeProjectIsLatest = ref(false);
 const activeProjectHasPaid = ref(false);
 const projectCopying = ref(false);
 const editingFromDraftLibrary = ref(false);
@@ -1863,6 +1864,12 @@ const selectedVideoPropertiesLocked = computed(
     Boolean(selectedVideoGeneratePath.value),
 );
 const activeProjectReadOnly = computed(() => activeProjectHasPaid.value);
+const activeProjectCanEditAgain = computed(
+  () =>
+    activeProjectReadOnly.value &&
+    activeProjectExported.value &&
+    activeProjectIsLatest.value,
+);
 const selectedVideoOffsetLocked = computed(
   () =>
     activeProjectReadOnly.value ||
@@ -2726,6 +2733,15 @@ async function confirmSelection() {
 function normalizeBackendId(value) {
   const numericValue = Number(value);
   return Number.isFinite(numericValue) ? numericValue : value;
+}
+
+function normalizeBackendBoolean(value) {
+  return (
+    value === true ||
+    value === 1 ||
+    value === '1' ||
+    String(value ?? '').trim().toLowerCase() === 'true'
+  );
 }
 
 function hasBackendId(value) {
@@ -4418,6 +4434,7 @@ function clearProjectEditingState() {
   }
   invalidDurationVideoKeys.value = new Set();
   activeProjectHasPaid.value = false;
+  activeProjectIsLatest.value = false;
   projectCopying.value = false;
   selectedVideoName.value = '';
   selectedVideoKey.value = '';
@@ -7760,7 +7777,7 @@ async function flushSelectedVideoOffsetPersist() {
 }
 
 async function handleEditPaidProjectAgain() {
-  if (!activeProjectReadOnly.value || projectCopying.value) return;
+  if (!activeProjectCanEditAgain.value || projectCopying.value) return;
   if (projectPreviewRunning.value || exportRunning.value || exportPreparing.value) {
     systemMessage.error('请等待当前预览或导出完成后再进行编辑');
     return;
@@ -8259,7 +8276,9 @@ async function activateDraftProjectWorkspace(
   activeBackendProjectId.value = detail.projectId;
   activeProjectHasPaid.value = Number(detail.hasPaid) === 1;
   activeProjectExported.value =
-    String(detail.statusName || '').trim() === '已导出';
+    normalizeProjectStatus(detail.status) === 'exported' ||
+    normalizeProjectStatus(detail.statusName) === 'exported';
+  activeProjectIsLatest.value = normalizeBackendBoolean(detail.isLatest);
   editingFromDraftLibrary.value = true;
   activeTemplateId.value = String(detail.templateId);
   originalTemplateXmlContent.value = '';
@@ -11821,6 +11840,7 @@ onBeforeUnmount(() => {
                 :apply-loading="generatedVideoApplying"
                 :properties-locked="selectedVideoPropertiesLocked"
                 :project-read-only="activeProjectReadOnly"
+                :edit-again-visible="activeProjectCanEditAgain"
                 :edit-again-loading="projectCopying"
                 :material-reset-loading="
                   materialResetting || materialImportRunning

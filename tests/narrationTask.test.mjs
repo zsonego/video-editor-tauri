@@ -16,6 +16,7 @@ const { descriptor } = parse(source);
 const script = compileScript(descriptor, { id: 'narration-task-test' });
 const functions = [
   'templateAllowsNarrationTask', 'hasBackendId', 'normalizeBackendId',
+  'normalizeBackendBoolean', 'normalizeProjectStatus',
   'ensureNarrationTask', 'syncProjectTemplateUpdate', 'applyActiveProjectTemplateXml',
   'startPendingNarrationScenePlanPolling', 'startNarrationScenePlanPolling',
   'stopNarrationScenePlanPolling', 'stopProjectNarrationScenePlanPolling',
@@ -75,6 +76,8 @@ function harness({
     // Draft activation dependencies unrelated to narration task eligibility.
     cancelPendingProjectWorkspaceTasks() {}, hydrateProjectAudioVolumes() {},
     activeProjectHasPaid: ref(false), activeProjectExported: ref(false),
+    activeProjectIsLatest: ref(false),
+    activeProjectFileXmlContent: ref(''),
     editingFromDraftLibrary: ref(false), activeTemplateId: ref(''),
     originalTemplateXmlContent: ref(''), activeTemplateExportCredit: ref(0),
     activeTemplateName: ref(''), previewTitle: ref(''), activeProjectDir: ref(''),
@@ -117,9 +120,12 @@ function harness({
   `, context);
   return { ...bindings, creates, polls, savedTasks, errors, applied, timers,
     activeBackendProjectId, activeTemplateLocalInfo,
+    activeProjectHasPaid: context.activeProjectHasPaid,
+    activeProjectExported: context.activeProjectExported,
+    activeProjectIsLatest: context.activeProjectIsLatest,
     sync: () => bindings.syncProjectTemplateUpdate({ projectId: '666', projectXml: xml }),
-    openDraft: (content = xml) => bindings.activateDraftProjectWorkspace(
-      { projectId: '666', templateId: '122' },
+    openDraft: (content = xml, detail = {}) => bindings.activateDraftProjectWorkspace(
+      { projectId: '666', templateId: '122', ...detail },
       { templateXml: content, projectFileXml: '<project />', projectDir: '/project/666' },
     ),
   };
@@ -143,6 +149,27 @@ test('task eligibility requires recording clips and no special media-asset', () 
     '', '<template />', '<template><track id="recording" /></template>',
     '<template><track id="other"><clip /></track></template>', '<template><tracks></template>',
   ]) assert.equal(allows(xml), false, xml);
+});
+
+test('draft activation records exported latest status from project detail', async () => {
+  const ui = harness();
+  await ui.openDraft(normalXml, {
+    hasPaid: 1,
+    status: 1,
+    statusName: '已导出',
+    isLatest: true,
+  });
+  assert.equal(ui.activeProjectHasPaid.value, true);
+  assert.equal(ui.activeProjectExported.value, true);
+  assert.equal(ui.activeProjectIsLatest.value, true);
+
+  await ui.openDraft(normalXml, {
+    hasPaid: 1,
+    status: 1,
+    statusName: '已导出',
+    isLatest: false,
+  });
+  assert.equal(ui.activeProjectIsLatest.value, false);
 });
 
 test('special groups skip creation, cached task reuse and queued polling without failing project sync', async () => {
