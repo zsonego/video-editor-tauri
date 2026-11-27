@@ -64,3 +64,26 @@ export function getNarrationClipStyle(clip, totalDurationMs) {
     width: `${((end - start) / totalDurationMs) * 100}%`,
   };
 }
+
+export function getNarrationDropdownLayout(anchor, viewportWidth, viewportHeight) {
+  const viewportGap = 8;
+  const clipGap = 4;
+  const menuWidth = Math.min(184, Math.max(0, viewportWidth - 2 * viewportGap));
+  const menuMaxHeight = 176;
+  const left = Math.max(viewportGap, Math.min(anchor.left, viewportWidth - menuWidth - viewportGap));
+  const above = anchor.top - clipGap - viewportGap;
+  const below = viewportHeight - anchor.bottom - clipGap - viewportGap;
+  const opensAbove = above >= menuMaxHeight || above >= below;
+  return {
+    style: {
+      left: `${left}px`,
+      width: `${menuWidth}px`,
+      // Anchor the near edge so short menus still sit next to the clip.
+      ...(opensAbove
+        ? { bottom: `${viewportHeight - anchor.top + clipGap}px` }
+        : { top: `${anchor.bottom + clipGap}px` }),
+      '--audio-dropdown-max-height': `${Math.max(0, Math.min(menuMaxHeight, opensAbove ? above : below))}px`,
+    },
+    textOnLeft: left + menuWidth + 7 + 230 + viewportGap > viewportWidth,
+  };
+}

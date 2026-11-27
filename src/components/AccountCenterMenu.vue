@@ -20,11 +20,13 @@ const props = defineProps({
     default: 0,
   },
 });
-const emit = defineEmits(['logout']);
+const emit = defineEmits(['logout', 'activate-auto-mode']);
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 const menuVisible = ref(false);
 const profileVisible = ref(false);
+let profileAccountClicks = 0;
+let profileAccountClicksAt = 0;
 const passwordVisible = ref(false);
 const helpVisible = ref(false);
 const logoutVisible = ref(false);
@@ -143,8 +145,22 @@ async function refreshUserInfo() {
 
 function showProfile() {
   closeMenu();
+  profileAccountClicks = 0;
+  profileAccountClicksAt = 0;
   profileVisible.value = true;
   refreshUserInfo();
+}
+
+function handleProfileAccountClick() {
+  const now = Date.now();
+  if (now - profileAccountClicksAt > 3000) {
+    profileAccountClicks = 0;
+    profileAccountClicksAt = now;
+  }
+  profileAccountClicks += 1;
+  if (profileAccountClicks !== 6) return;
+  profileVisible.value = false;
+  emit('activate-auto-mode');
 }
 
 function resetPasswordForm() {
@@ -498,7 +514,7 @@ function checkUpdateNow() {
         <span class="account-profile-icon"><AppIcon name="person" :size="30" /></span>
         <h3>个人信息</h3>
         <div class="account-profile-list">
-          <div><span>账号</span><strong>{{ accountDisplayName }}</strong></div>
+          <div @click="handleProfileAccountClick"><span>账号</span><strong>{{ accountDisplayName }}</strong></div>
           <div><span>昵称</span><strong>{{ accountVersionName }}</strong></div>
           <div><span>所属租户</span><strong class="text-electric-blue">{{ accountTenantName }}</strong></div>
           <div><span>剩余积分</span><strong class="account-balance">{{ accountBalance }} <small>pts</small></strong></div>

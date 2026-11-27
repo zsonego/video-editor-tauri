@@ -9,7 +9,7 @@ import {
   ref,
   watch,
 } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { dirname, join } from '@tauri-apps/api/path';
@@ -58,6 +58,7 @@ import { getStoredUploadBucket } from '../utils/uploadBuckets';
 import { uploadLocalMp4ToBos } from '../utils/baiduBosUpload';
 import {
   getNarrationClipStyle,
+  getNarrationDropdownLayout,
   parseNarrationScenePlanResponse,
 } from '../utils/narrationScenePlan';
 import {
@@ -120,6 +121,7 @@ import dingAudio from '../assets/ding.mp3';
 import hotImage from '../assets/hot.png';
 import logoImage from '../assets/logo.png';
 import AccountCenterMenu from '../components/AccountCenterMenu.vue';
+import AutoModeDialog from '../components/AutoModeDialog.vue';
 import WholeVideoPreviewModal from '../components/WholeVideoPreviewModal.vue';
 import AppIcon from '../components/AppIcon.vue';
 import { IS_CUSTOM_DEPLOY, resolveDeployTitle } from '../config/deployTarget';
@@ -132,6 +134,9 @@ const VideoTransformer = defineAsyncComponent(
 const emit = defineEmits(['logout']);
 const route = useRoute();
 const router = useRouter();
+const autoModeVisible = ref(false);
+const changingAutoMode = ref(false);
+onBeforeRouteLeave(() => !autoModeVisible.value && !changingAutoMode.value);
 const GLOBAL_TIMELINE_VISIBLE = true;
 const PROJECT_COPY_RECOVERY_STORAGE_KEY = 'aicut-pending-project-copy';
 const NARRATION_TASK_STORAGE_KEY = 'aicut-narration-task-db-ids';
@@ -433,10 +438,7 @@ const hoveredNarrationClipText = ref(null);
 const activeNarrationAudioOptions = computed(() =>
   getNarrationAudioOptions(activeAudioDropdownClipId.value),
 );
-const audioDropdownMenuStyle = reactive({
-  top: '0px',
-  left: '0px',
-});
+const audioDropdownLayout = ref(null);
 const activeTrackVolumeId = ref('');
 const trackVolumes = reactive({
   'background-audio': 100,
@@ -463,26 +465,13 @@ function toggleAudioDropdown(clipId, event) {
 
   if (!willOpen) return;
 
-  const triggerRect = event.currentTarget.getBoundingClientRect();
-  const menuWidth = 184;
-  const textPopupWidth = 230;
-  const menuHeight = 176;
-  const viewportGap = 8;
-  const left = Math.max(
-    viewportGap,
-    Math.min(
-      triggerRect.left,
-      window.innerWidth - menuWidth - textPopupWidth - 15,
-    ),
+  const trigger = event.currentTarget;
+  const clip = trigger.closest('.audio-track-clip') || trigger;
+  audioDropdownLayout.value = getNarrationDropdownLayout(
+    clip.getBoundingClientRect(),
+    window.innerWidth,
+    window.innerHeight,
   );
-  const opensUpward =
-    triggerRect.bottom + 5 + menuHeight > window.innerHeight - viewportGap;
-  const top = opensUpward
-    ? Math.max(viewportGap, triggerRect.top - menuHeight - 5)
-    : triggerRect.bottom + 5;
-
-  audioDropdownMenuStyle.left = `${left}px`;
-  audioDropdownMenuStyle.top = `${top}px`;
 }
 
 function getNarrationAudioOptions(clipId) {
@@ -528,6 +517,12 @@ function showNarrationClipText(clip, event) {
 
 function hideNarrationClipText() {
   hoveredNarrationClipText.value = null;
+}
+
+function hideNarrationPopups() {
+  activeAudioDropdownClipId.value = '';
+  hoveredAudioOption.value = null;
+  hideNarrationClipText();
 }
 
 function selectNarrationAudio(clipId, option) {
@@ -6242,7 +6237,7 @@ function selectVideoForTimeline(video, styleName = '') {
 }
 
 function toggleTimelineContainer() {
-  hideNarrationClipText();
+  hideNarrationPopups();
   timelineCollapsed.value = !timelineCollapsed.value;
   nextTick(schedulePlayerResize);
 }
@@ -10744,6 +10739,44 @@ function handleAccountLogout() {
   emit('logout');
 }
 
+async function activateAutoMode() {
+  if (autoModeVisible.value || changingAutoMode.value) return;
+  if (
+    mainMode.value !== 'grid' || currentViewState.value !== 'subtopics' ||
+    draftLibraryVisible.value || finishedLibraryVisible.value ||
+    templateDetailLoading.value || templateAssetDownloadRunning.value ||
+    templateAssetPreflightRunning.value || startEditingLoading.value ||
+    materialProcessingBusy.value || assetVideoPreprocessBusy.value ||
+    beautyFramePreviewLoading.value || generatedVideoApplying.value ||
+    projectPreviewRunning.value || exportPreparing.value || exportRunning.value
+  ) {
+    systemMessage.info('请等待当前操作结束，并返回首页后再启动自动处理');
+    return;
+  }
+  changingAutoMode.value = true;
+  try {
+    await invoke('set_auto_mode_open', { open: true });
+    autoModeVisible.value = true;
+  } catch (error) {
+    systemMessage.error(error?.message || String(error));
+  } finally {
+    changingAutoMode.value = false;
+  }
+}
+
+async function closeAutoMode() {
+  if (changingAutoMode.value) return;
+  changingAutoMode.value = true;
+  try {
+    await invoke('set_auto_mode_open', { open: false });
+    autoModeVisible.value = false;
+  } catch (error) {
+    systemMessage.error(error?.message || String(error));
+  } finally {
+    changingAutoMode.value = false;
+  }
+}
+
 function formatFileSize(value) {
   const bytes = Number(value);
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -10760,9 +10793,7 @@ function formatFileSize(value) {
 
 // 点击页面空白处时关闭临时浮层。
 function handleWorkspaceClick() {
-  activeAudioDropdownClipId.value = '';
-  hoveredAudioOption.value = null;
-  hideNarrationClipText();
+  hideNarrationPopups();
   hoveredSubtitleClip.value = null;
   activeTrackVolumeId.value = '';
   hideInterviewSegmentPopup();
@@ -10774,7 +10805,7 @@ onMounted(() => {
   document.title = resolveDeployTitle('艾咔 · AICut - 视频快速剪辑软件');
   document.documentElement.classList.add('dark');
   window.addEventListener('resize', schedulePlayerResize);
-  window.addEventListener('resize', hideNarrationClipText);
+  window.addEventListener('resize', hideNarrationPopups);
   if (window.ResizeObserver) {
     playerResizeObserver = new ResizeObserver(schedulePlayerResize);
     nextTick(() => {
@@ -10818,7 +10849,7 @@ onBeforeUnmount(() => {
   cacheCurrentVideoTimelineState();
   document.documentElement.classList.remove('dark');
   window.removeEventListener('resize', schedulePlayerResize);
-  window.removeEventListener('resize', hideNarrationClipText);
+  window.removeEventListener('resize', hideNarrationPopups);
   if (exportInterval) {
     clearInterval(exportInterval);
   }
@@ -11038,6 +11069,7 @@ onBeforeUnmount(() => {
         <AccountCenterMenu
           :refresh-key="userInfoRevision"
           @logout="handleAccountLogout"
+          @activate-auto-mode="activateAutoMode"
         />
       </div>
 
@@ -12107,7 +12139,7 @@ onBeforeUnmount(() => {
                 <div
                   class="track-area custom-scrollbar overflow-x-auto"
                   style="background: #030d25; padding: 40px 12px 12px"
-                  @scroll.passive="hideNarrationClipText"
+                  @scroll.passive="hideNarrationPopups"
                 >
                   <div class="timeline-editor-tracks">
                     <div class="audio-timeline-ruler-row">
@@ -12417,7 +12449,8 @@ onBeforeUnmount(() => {
                       <div
                         v-if="activeAudioDropdownClipId"
                         class="audio-dropdown-portal"
-                        :style="audioDropdownMenuStyle"
+                        :class="{ 'is-text-left': audioDropdownLayout?.textOnLeft }"
+                        :style="audioDropdownLayout?.style"
                         @click.stop
                         @pointerdown.stop
                       >
@@ -13613,6 +13646,7 @@ onBeforeUnmount(() => {
         </button>
       </section>
     </div>
+    <AutoModeDialog v-if="autoModeVisible" @close="closeAutoMode" />
   </div>
 </template>
 
@@ -14238,12 +14272,11 @@ onBeforeUnmount(() => {
 .audio-dropdown-portal {
   position: fixed;
   z-index: 1000;
-  width: 184px;
 }
 
 .audio-dropdown-menu {
   width: 100%;
-  max-height: 176px;
+  max-height: var(--audio-dropdown-max-height, 176px);
   overflow-x: hidden;
   overflow-y: auto;
   padding: 4px;
@@ -14326,6 +14359,11 @@ onBeforeUnmount(() => {
   background: #111827;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
   font-size: 11px;
+}
+
+.audio-dropdown-portal.is-text-left .audio-option-text-popup {
+  left: auto;
+  right: calc(100% + 7px);
 }
 
 .audio-option-text-popup-heading {

@@ -26,6 +26,7 @@ use std::{
 use tauri::{utils::config::Color, AppHandle, Emitter, Manager, State, WindowEvent};
 
 mod app_updater;
+mod auto_mode;
 mod interview_media_proxy;
 mod project_audio;
 mod storage_cleanup;
@@ -10678,7 +10679,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, WindowEvent::CloseRequested { .. }) {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if auto_mode::is_open() {
+                    api.prevent_close();
+                    return;
+                }
                 app_log_info("[app] close requested, cleaning composer");
                 if let Some(composer) = window.try_state::<ComposerState>() {
                     if let Ok(mut composer) = composer.lock() {
@@ -10720,6 +10725,10 @@ pub fn run() {
             is_windows_runtime_ready,
             prepare_windows_runtime,
             get_cached_template_assets,
+            auto_mode::set_auto_mode_open,
+            auto_mode::read_auto_mode_sample,
+            auto_mode::prepare_auto_mode_project,
+            auto_mode::render_auto_mode_project,
             read_original_template_xml,
             save_custom_template_xml,
             list_custom_templates,
@@ -10789,8 +10798,15 @@ pub fn run() {
             app_updater::updater_install_cached,
             app_updater::updater_prune_cache
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if auto_mode::is_open() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

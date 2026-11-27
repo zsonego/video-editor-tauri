@@ -303,6 +303,9 @@ pub async fn updater_install_cached(
         ));
     }
 
+    if crate::auto_mode::is_open() {
+        return Err("请在退出自动处理模式后安装更新".to_string());
+    }
     crate::app_log_info(format!(
         "[app-update] installing cached installer version={} path={}",
         version, info.path

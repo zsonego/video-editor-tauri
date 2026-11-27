@@ -2,8 +2,40 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   getNarrationClipStyle,
+  getNarrationDropdownLayout,
   parseNarrationScenePlanResponse,
 } from '../src/utils/narrationScenePlan.js';
+
+test('menu bottom stays against the clip even when the list is short', () => {
+  const { style, textOnLeft } = getNarrationDropdownLayout(
+    { left: 600, top: 720, bottom: 744 }, 1280, 800,
+  );
+  assert.equal(style.bottom, '84px');
+  assert.equal(style.top, undefined);
+  assert.equal(style.left, '600px');
+  assert.equal(textOnLeft, false);
+});
+
+test('near the right edge only the menu width affects its placement', () => {
+  const { style, textOnLeft } = getNarrationDropdownLayout(
+    { left: 1050, top: 720, bottom: 744 }, 1280, 800,
+  );
+  assert.equal(style.left, '1050px');
+  assert.equal(textOnLeft, true);
+  const farRight = getNarrationDropdownLayout(
+    { left: 1180, top: 720, bottom: 744 }, 1280, 800,
+  );
+  assert.equal(farRight.style.left, '1088px');
+});
+
+test('menu opens below a clip near the top of the viewport', () => {
+  const { style } = getNarrationDropdownLayout(
+    { left: 20, top: 28, bottom: 52 }, 1280, 160,
+  );
+  assert.equal(style.top, '56px');
+  assert.equal(style.bottom, undefined);
+  assert.equal(style['--audio-dropdown-max-height'], '96px');
+});
 
 const responseFor = (optionList, type = 1) => ({
   code: 0,
