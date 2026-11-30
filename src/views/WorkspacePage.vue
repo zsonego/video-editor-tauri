@@ -1084,6 +1084,7 @@ let offsetPersistTimer = null;
 let projectUpdateTimer = null;
 let pendingProjectUpdate = null;
 let projectUpdateInFlight = Promise.resolve(true);
+let projectUpdateInFlightProjectId = '';
 let assetPropertyPersistTimer = null;
 let assetPropertyPersistPromise = null;
 const pendingAssetPropertyUpdates = new Map();
@@ -3190,7 +3191,8 @@ function clearPendingProjectCopy() {
 }
 
 function syncProjectTemplateUpdate(payload) {
-  projectUpdateInFlight = projectUpdateInFlight.then(async () => {
+  const projectId = String(payload?.projectId ?? '').trim();
+  const updatePromise = projectUpdateInFlight.then(async () => {
     try {
       const response = await updateProject(payload);
       if (response?.code !== undefined && Number(response.code) !== 0) {
@@ -3211,7 +3213,9 @@ function syncProjectTemplateUpdate(payload) {
       return false;
     }
   });
-  return projectUpdateInFlight;
+  projectUpdateInFlight = updatePromise;
+  projectUpdateInFlightProjectId = projectId;
+  return updatePromise;
 }
 
 function scheduleProjectTemplateUpdate(projectXml) {
@@ -3269,9 +3273,27 @@ function flushPendingProjectTemplateUpdate() {
   const payload = pendingProjectUpdate;
   pendingProjectUpdate = null;
   if (payload) {
-    return syncProjectTemplateUpdate(payload);
+    if (
+      String(payload.projectId ?? '').trim() ===
+      String(activeBackendProjectId.value ?? '').trim()
+    ) {
+      return syncProjectTemplateUpdate(payload);
+    }
+    return Promise.resolve(true);
   }
-  return projectUpdateInFlight;
+  if (
+    projectUpdateInFlightProjectId &&
+    projectUpdateInFlightProjectId ===
+      String(activeBackendProjectId.value ?? '').trim()
+  ) {
+    return projectUpdateInFlight;
+  }
+  return Promise.resolve(true);
+}
+
+async function ensureProjectTemplateSyncedForExport() {
+  if (activeProjectReadOnly.value) return true;
+  return flushPendingProjectTemplateUpdate();
 }
 
 async function createBackendProjectIfNeeded() {
@@ -8246,6 +8268,7 @@ function cancelPendingProjectWorkspaceTasks() {
     projectUpdateTimer = null;
   }
   pendingProjectUpdate = null;
+  projectUpdateInFlightProjectId = '';
 
   projectPreviewProgressUnlisten?.();
   projectPreviewProgressUnlisten = null;
@@ -8966,7 +8989,7 @@ async function selectExportFile() {
         : 0;
     exportProgress.value = exportPreparedMediaProgress;
     exportStatus.value = '正在获取导出信息...';
-    const projectSynced = await flushPendingProjectTemplateUpdate();
+    const projectSynced = await ensureProjectTemplateSyncedForExport();
     if (!projectSynced) {
       throw new Error('工程信息同步失败，请稍后重试导出');
     }
