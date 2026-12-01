@@ -80,6 +80,13 @@ import {
   getInterviewVideoCandidateData,
   queryInterviewVideoCandidate,
 } from '../utils/interviewVideoCandidates';
+import {
+  appendInterviewDiagnosticLog,
+  summarizeInterviewError,
+  summarizeInterviewMediaPatch,
+  summarizeInterviewStatusResponse,
+  summarizeRenderedInterviewSegment,
+} from '../utils/interviewDiagnostics';
 import { renameCachedProjectTemplate } from '../utils/projectTitle';
 import {
   acknowledgeFavoriteTemplateUpdates,
@@ -2809,6 +2816,34 @@ function applyNarrationScenePlan(plan) {
   });
 }
 
+function cloneLoadedNarrationScenePlan(plan) {
+  if (!Array.isArray(plan?.clips) || plan.clips.length === 0) return null;
+  return {
+    ...plan,
+    clips: plan.clips.map((clip) => ({
+      ...clip,
+      options: Array.isArray(clip.options)
+        ? clip.options.map((option) => ({ ...option }))
+        : [],
+    })),
+  };
+}
+
+function restoreLoadedNarrationScenePlan(plan) {
+  const restoredPlan = cloneLoadedNarrationScenePlan(plan);
+  if (!restoredPlan) return false;
+  narrationScenePlan.value = restoredPlan;
+  narrationScenePlanLoading.value = false;
+  narrationScenePlanError.value = '';
+  for (const clip of restoredPlan.clips) {
+    if (clip.selectedOptionId) {
+      narrationAudioSelections[clip.id] = clip.selectedOptionId;
+    }
+    trackVolumes[clip.id] = normalizeAudioVolume(clip.volume);
+  }
+  return true;
+}
+
 function getAudioFileName(filepath) {
   let path = String(filepath || '');
   try { path = new URL(path).pathname; } catch { /* Local absolute path. */ }
@@ -2957,7 +2992,12 @@ function startNarrationScenePlanPolling(taskId) {
   ) {
     return;
   }
-  resetNarrationScenePlan();
+  if (narrationScenePlan.value) {
+    stopNarrationScenePlanPolling();
+    narrationScenePlanError.value = '';
+  } else {
+    resetNarrationScenePlan();
+  }
   narrationScenePlanTaskId = normalizedTaskId;
   narrationScenePlanLoading.value = true;
   const generation = narrationScenePlanPollGeneration;
@@ -5925,13 +5965,51 @@ async function applyInterviewVideoResult(
   assertCurrent,
   sourceTaskId,
 ) {
-  let patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
-  patch = await attachInterviewVideoDurations(patch, assertCurrent);
-  await persistInterviewMediaPatch(patch, projectDir, assertCurrent);
+  await appendInterviewDiagnosticLog('result-validation-start', {
+    projectDir,
+    mediaAssetId,
+    ...summarizeInterviewStatusResponse(result, sourceTaskId),
+  });
+  let patch;
+  try {
+    patch = buildInterviewMediaPatch(submittedXml, mediaAssetId, result);
+    await appendInterviewDiagnosticLog(
+      'result-matched-to-template',
+      summarizeInterviewMediaPatch(patch),
+    );
+    patch = await attachInterviewVideoDurations(patch, assertCurrent);
+    await appendInterviewDiagnosticLog(
+      'media-duration-resolved',
+      summarizeInterviewMediaPatch(patch),
+    );
+    await persistInterviewMediaPatch(patch, projectDir, assertCurrent);
+  } catch (error) {
+    await appendInterviewDiagnosticLog(
+      'result-apply-failed',
+      {
+        projectDir,
+        mediaAssetId,
+        ...summarizeInterviewError(error, patch ? 'write-or-refresh' : 'template-match'),
+      },
+      'error',
+    );
+    throw error;
+  }
   if (sourceTaskId) interviewAvatarStore.remember(projectDir, mediaAssetId, sourceTaskId, result);
+  const renderedSegment = importSegments.value.find(
+    (segment) => segment.special && segment.sourceId === mediaAssetId,
+  );
+  await appendInterviewDiagnosticLog('page-assets-refreshed', {
+    projectDir,
+    ...summarizeRenderedInterviewSegment(renderedSegment),
+  });
 }
 
 async function persistInterviewMediaPatch(patch, projectDir, assertCurrent) {
+  await appendInterviewDiagnosticLog('xml-write-start', {
+    projectDir,
+    ...summarizeInterviewMediaPatch(patch),
+  });
   const projectXml = await queueInterviewMediaWrite(
     projectDir,
     assertCurrent,
@@ -5950,6 +6028,12 @@ async function persistInterviewMediaPatch(patch, projectDir, assertCurrent) {
       return updatedXml;
     },
   );
+  await appendInterviewDiagnosticLog('xml-write-and-ui-refresh-complete', {
+    projectDir,
+    mediaAssetId: String(patch?.mediaAssetId || '').trim(),
+    projectXmlLength: projectXml.length,
+    projectFileXmlLength: activeProjectFileXmlContent.value.length,
+  });
   refreshInvalidDurationVideoState();
   assertCurrent();
   return projectXml;
@@ -5968,6 +6052,7 @@ async function uploadSpecialMediaAsset(segment) {
   specialMediaAssetUploadIds.add(uploadKey);
   let transcodedFilePath = '';
   let fileSha256 = '';
+  let diagnosticPhase = 'select-file';
   const assertCurrent = () => {
     if (String(activeBackendProjectId.value || '').trim() !== projectId ||
         projectDir !== activeProjectDir.value) controller.abort();
@@ -5980,6 +6065,7 @@ async function uploadSpecialMediaAsset(segment) {
     const filePath = await pickMp4VideoPath();
     assertCurrent();
     if (!filePath) return;
+    diagnosticPhase = 'transcode';
     cancelInterviewAvatarProcessing(projectDir, segment.sourceId);
     cancelInterviewVideoCandidateProcessing(projectDir, segment.sourceId);
     specialMediaAssetTranscodingIds.add(uploadKey);
@@ -6008,6 +6094,7 @@ async function uploadSpecialMediaAsset(segment) {
     }
 
     if (!projectId) throw new Error('工程信息不完整，无法查询视频缓存');
+    diagnosticPhase = 'submit';
     const submitPayload = {
       projectId: normalizeBackendId(projectId),
       fileSha256,
@@ -6037,11 +6124,52 @@ async function uploadSpecialMediaAsset(segment) {
     assertNarrationVideoResponse(submitted, '采访视频提交失败');
     const taskId = String(submitted?.data?.taskId || '').trim();
     if (!taskId) throw new Error('视频提交接口未返回 taskId');
+    await appendInterviewDiagnosticLog('task-submitted', {
+      projectId,
+      projectDir,
+      mediaAssetId: segment.sourceId,
+      taskId,
+      templateSegmentCount: segments.length,
+    });
+    diagnosticPhase = 'poll-status';
+    let previousStatus = '';
+    let hasLoggedStatus = false;
     const completed = await pollNarrationVideoStatus(taskId, {
-      getStatus: getNarrationVideoStatus,
+      getStatus: async (currentTaskId, options) => {
+        try {
+          const response = await getNarrationVideoStatus(currentTaskId, options);
+          const summary = summarizeInterviewStatusResponse(response, currentTaskId);
+          const status = String(summary.status || '').toLowerCase();
+          if (!hasLoggedStatus || status !== previousStatus || status === 'completed') {
+            await appendInterviewDiagnosticLog('status-response', {
+              projectId,
+              projectDir,
+              mediaAssetId: segment.sourceId,
+              ...summary,
+            });
+            previousStatus = status;
+            hasLoggedStatus = true;
+          }
+          return response;
+        } catch (error) {
+          await appendInterviewDiagnosticLog(
+            'status-request-failed',
+            {
+              projectId,
+              projectDir,
+              mediaAssetId: segment.sourceId,
+              taskId: currentTaskId,
+              ...summarizeInterviewError(error, 'poll-status'),
+            },
+            'error',
+          );
+          throw error;
+        }
+      },
       signal: controller.signal,
     });
     assertCurrent();
+    diagnosticPhase = 'apply-result';
     await applyInterviewVideoResult(
       completed,
       segment.sourceId,
@@ -6054,6 +6182,16 @@ async function uploadSpecialMediaAsset(segment) {
     console.log(completed);
   } catch (error) {
     if (controller.signal.aborted || error?.name === 'AbortError') return;
+    await appendInterviewDiagnosticLog(
+      'one-click-import-failed',
+      {
+        projectId,
+        projectDir,
+        mediaAssetId: segment?.sourceId,
+        ...summarizeInterviewError(error, diagnosticPhase),
+      },
+      'error',
+    );
     console.error('[special-media-asset] video processing failed:', error);
     systemMessage.error(error?.message || '采访视频处理失败');
   } finally {
@@ -7803,6 +7941,9 @@ async function handleEditPaidProjectAgain() {
   const templateId = activeTemplateId.value;
   const sourceProjectDir = activeProjectDir.value;
   const projectXml = activeTemplateLocalInfo.value?.xmlContent || '';
+  const loadedNarrationScenePlan = cloneLoadedNarrationScenePlan(
+    narrationScenePlan.value,
+  );
   if (!sourceProjectId || !templateId || !sourceProjectDir || !projectXml) {
     systemMessage.error('当前工程信息不完整，无法再次编辑');
     return;
@@ -7851,7 +7992,10 @@ async function handleEditPaidProjectAgain() {
         exportCredit: activeTemplateExportCredit.value,
       },
       workspace,
-      { initializeProperties: false },
+      {
+        initializeProperties: false,
+        narrationScenePlan: loadedNarrationScenePlan,
+      },
     );
     clearPendingProjectCopy();
     void loadMyProjects();
@@ -8317,6 +8461,7 @@ async function activateDraftProjectWorkspace(
     localDemoPath: workspace.localDemoPath || '',
   };
   hydrateProjectAudioVolumes();
+  restoreLoadedNarrationScenePlan(options.narrationScenePlan);
   activeTemplateSegments.value = parseTemplateSegments(templateXml);
   activeTemplateDemoRequestId += 1;
   pendingModalPreviewSeekTime = null;

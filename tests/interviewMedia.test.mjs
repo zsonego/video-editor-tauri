@@ -15,6 +15,12 @@ import {
 } from '../src/utils/interviewMedia.js';
 import { normalizeAudioVolume, parseProjectAudioTracks } from '../src/utils/projectAudio.js';
 import { createInterviewAvatarStore } from '../src/utils/interviewAvatarState.js';
+import {
+  summarizeInterviewError,
+  summarizeInterviewMediaPatch,
+  summarizeInterviewStatusResponse,
+  summarizeRenderedInterviewSegment,
+} from '../src/utils/interviewDiagnostics.js';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = createRequire(require.resolve('fabric/node'))('jsdom');
@@ -324,6 +330,11 @@ function workspace({
     hasSpecialMediaAsset: (value) => hasSpecialMediaAsset(value, DOMParser),
     isTemplatePlaceholderVideoPath,
     buildInterviewMediaPatch: (value, id, result) => buildInterviewMediaPatch(value, id, result, DOMParser),
+    appendInterviewDiagnosticLog: async () => {},
+    summarizeInterviewError,
+    summarizeInterviewMediaPatch,
+    summarizeInterviewStatusResponse,
+    summarizeRenderedInterviewSegment,
     getInterviewTimelineClips: (value) => getInterviewTimelineClips(value, DOMParser),
     interviewAvatarStore,
     interviewAvatarControllers: new Map(),

@@ -97,11 +97,31 @@ fn update_project_interview_media(
     project_dir: String,
     patch: project_audio::InterviewMediaPatch,
 ) -> Result<ProjectInterviewMediaUpdate, String> {
+    app_log_info(format!(
+        "[interview-import] native XML write start project_dir={project_dir}"
+    ));
     let (_, root) = ensure_aicut_dirs()?;
-    let project_xml =
-        project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)?;
+    let project_xml = project_audio::save_interview_result(&root, Path::new(&project_dir), &patch)
+        .map_err(|error| {
+            app_log_error(format!(
+                "[interview-import] native XML write failed project_dir={project_dir} error={error}"
+            ));
+            error
+        })?;
     let project_file_xml = fs::read_to_string(Path::new(&project_dir).join("projectFile.xml"))
-        .map_err(|error| format!("读取工程素材偏移失败: {error}"))?;
+        .map_err(|error| {
+            let message = format!("读取工程素材偏移失败: {error}");
+            app_log_error(format!(
+                "[interview-import] native projectFile read failed project_dir={project_dir} error={message}"
+            ));
+            message
+        })?;
+    app_log_info(format!(
+        "[interview-import] native XML write complete project_dir={} project_xml_length={} project_file_xml_length={}",
+        project_dir,
+        project_xml.len(),
+        project_file_xml.len()
+    ));
     Ok(ProjectInterviewMediaUpdate {
         project_xml,
         project_file_xml,
@@ -10452,6 +10472,24 @@ fn append_media_error_log(message: String) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
+/// 把店内采访导入链路的前端诊断信息写入应用日志。
+#[tauri::command]
+fn append_interview_diagnostic_log(level: String, message: String) -> Result<String, String> {
+    let path = aicut_log_file_path()?;
+    let message = message
+        .chars()
+        .take(20_000)
+        .collect::<String>()
+        .replace('\r', "\\r")
+        .replace('\n', "\\n");
+    if level.trim().eq_ignore_ascii_case("error") {
+        app_log_error(format!("[interview-import] {message}"));
+    } else {
+        app_log_info(format!("[interview-import] {message}"));
+    }
+    Ok(path.display().to_string())
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 enum MacMenuLanguage {
@@ -10859,6 +10897,7 @@ pub fn run() {
             quit_app,
             append_update_log,
             append_media_error_log,
+            append_interview_diagnostic_log,
             app_updater::updater_cached_info,
             app_updater::updater_download,
             app_updater::updater_install_cached,

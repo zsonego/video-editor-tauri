@@ -6,7 +6,10 @@ import { runInNewContext } from 'node:vm';
 import { ref } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
 import { parseNarrationScenePlanResponse } from '../src/utils/narrationScenePlan.js';
-import { getNarrationExpectedTimeMs } from '../src/utils/projectAudio.js';
+import {
+  getNarrationExpectedTimeMs,
+  normalizeAudioVolume,
+} from '../src/utils/projectAudio.js';
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = createRequire(require.resolve('fabric/node'))('jsdom');
@@ -18,6 +21,7 @@ const functions = [
   'templateAllowsNarrationTask', 'hasBackendId', 'normalizeBackendId',
   'normalizeBackendBoolean', 'normalizeProjectStatus',
   'ensureNarrationTask', 'syncProjectTemplateUpdate', 'applyActiveProjectTemplateXml',
+  'cloneLoadedNarrationScenePlan', 'restoreLoadedNarrationScenePlan',
   'startPendingNarrationScenePlanPolling', 'startNarrationScenePlanPolling',
   'stopNarrationScenePlanPolling', 'stopProjectNarrationScenePlanPolling',
   'activateDraftProjectWorkspace',
@@ -53,6 +57,7 @@ function harness({
   let timerId = 0;
   const context = {
     DOMParser, activeBackendProjectId, activeTemplateLocalInfo, narrationScenePlan,
+    narrationAudioSelections: {}, trackVolumes: {}, normalizeAudioVolume,
     currentViewState: ref('import'),
     narrationScenePlanLoading: ref(false), narrationScenePlanError: ref(''),
     NARRATION_SCENE_PLAN_POLL_INTERVAL_MS: 3000,
@@ -111,6 +116,7 @@ function harness({
     ({ templateAllowsNarrationTask, ensureNarrationTask, syncProjectTemplateUpdate,
       applyActiveProjectTemplateXml, startNarrationScenePlanPolling,
       startPendingNarrationScenePlanPolling, activateDraftProjectWorkspace,
+      cloneLoadedNarrationScenePlan, restoreLoadedNarrationScenePlan,
       setPending(taskId, projectId = '666') {
         pendingNarrationScenePlanTaskId = taskId;
         pendingNarrationScenePlanProjectId = projectId;
@@ -119,14 +125,15 @@ function harness({
         activeNarrationTaskDbId, loading: narrationScenePlanLoading.value }) });
   `, context);
   return { ...bindings, creates, polls, savedTasks, errors, applied, timers,
-    activeBackendProjectId, activeTemplateLocalInfo,
+    activeBackendProjectId, activeTemplateLocalInfo, narrationScenePlan,
     activeProjectHasPaid: context.activeProjectHasPaid,
     activeProjectExported: context.activeProjectExported,
     activeProjectIsLatest: context.activeProjectIsLatest,
     sync: () => bindings.syncProjectTemplateUpdate({ projectId: '666', projectXml: xml }),
-    openDraft: (content = xml, detail = {}) => bindings.activateDraftProjectWorkspace(
+    openDraft: (content = xml, detail = {}, options = {}) => bindings.activateDraftProjectWorkspace(
       { projectId: '666', templateId: '122', ...detail },
       { templateXml: content, projectFileXml: '<project />', projectDir: '/project/666' },
+      options,
     ),
   };
 }
@@ -170,6 +177,46 @@ test('draft activation records exported latest status from project detail', asyn
     isLatest: false,
   });
   assert.equal(ui.activeProjectIsLatest.value, false);
+});
+
+test('an edit-again activation restores the already loaded narration timeline', async () => {
+  const h = harness();
+  const loadedPlan = {
+    type: '4',
+    clips: [{
+      id: 'narration-clip-0',
+      startTimeMs: 0,
+      endTimeMs: 1000,
+      volume: 35,
+      selectedOptionId: 'option-b',
+      filepath: 'C:/project/source/media/b.wav',
+      options: [{
+        id: 'option-b',
+        label: '旁白 B',
+        audioUrl: 'C:/project/source/media/b.wav',
+      }],
+    }],
+  };
+
+  await h.openDraft(normalXml, {}, { narrationScenePlan: loadedPlan });
+
+  assert.notEqual(h.narrationScenePlan.value, loadedPlan);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(h.narrationScenePlan.value)),
+    loadedPlan,
+  );
+});
+
+test('starting a replacement narration task keeps loaded clips visible while polling', () => {
+  const h = harness();
+  const loadedPlan = { type: '4', clips: [{ id: 'loaded-clip' }] };
+  h.narrationScenePlan.value = loadedPlan;
+
+  h.startNarrationScenePlanPolling('replacement-task');
+
+  assert.equal(h.narrationScenePlan.value.clips[0].id, 'loaded-clip');
+  assert.deepEqual(h.polls, ['replacement-task']);
+  assert.equal(h.state().loading, true);
 });
 
 test('special groups skip creation, cached task reuse and queued polling without failing project sync', async () => {

@@ -12,6 +12,10 @@ import {
   pollNarrationVideoStatus,
   throwIfNarrationVideoAborted,
 } from '../src/utils/narrationVideo.js';
+import {
+  summarizeInterviewError,
+  summarizeInterviewStatusResponse,
+} from '../src/utils/interviewDiagnostics.js';
 
 const source = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
@@ -76,6 +80,7 @@ function harness({
   const transcodeRequests = [];
   const uploadPaths = [];
   const logs = [];
+  const diagnosticLogs = [];
   const submissions = [];
   const statusCalls = [];
   const appliedResults = [];
@@ -90,6 +95,11 @@ function harness({
     throwIfNarrationVideoAborted,
     parseSpecialVideoSegments: (content, id) => parseSpecialVideoSegments(content, id, DOMParser),
     pollNarrationVideoStatus: (id, options) => pollNarrationVideoStatus(id, { ...options, wait: async () => {} }),
+    appendInterviewDiagnosticLog: async (event, details, level = 'info') => {
+      diagnosticLogs.push({ event, details, level });
+    },
+    summarizeInterviewError,
+    summarizeInterviewStatusResponse,
     activeProjectReadOnly,
     activeBackendProjectId: ref(projectId),
     activeProjectDir: ref(`/project/${projectId}`),
@@ -126,6 +136,7 @@ function harness({
     },
     getNarrationVideoStatus: async (id, options) => { statusCalls.push(id); return status(id, options); },
     cancelInterviewAvatarProcessing() {},
+    cancelInterviewVideoCandidateProcessing() {},
     applyInterviewVideoResult: async (...args) => {
       args[4]();
       appliedResults.push(args.slice(0, 4));
@@ -143,6 +154,7 @@ function harness({
     const specialMediaAssetUploadIds = ${stateSource('specialMediaAssetUploadIds')};
     const specialMediaAssetTranscodingIds = ${stateSource('specialMediaAssetTranscodingIds')};
     const interviewAvatarProcessingIds = reactive(new Set());
+    const interviewVideoCandidateProcessingIds = reactive(new Set());
     const materialImportRunning = ref(false);
     const materialProcessingBusy = ${stateSource('materialProcessingBusy')};
     const specialMediaAssetControllers = new Map();
@@ -150,7 +162,7 @@ function harness({
     ({ specialMediaAssetUploadIds, specialMediaAssetTranscodingIds, materialImportRunning, materialProcessingBusy, isSpecialMediaAssetUploading, isSpecialMediaAssetTranscoding, uploadSpecialMediaAsset, cancelSpecialMediaAssetProcessing, requestOneClickImport, blockWhileMaterialImporting });
   `, context);
   return { ...bindings, activeProjectReadOnly, activeBackendProjectId: context.activeBackendProjectId,
-    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, uploadPaths, logs, submissions, statusCalls, appliedResults, sourceTaskIds,
+    activeTemplateLocalInfo: context.activeTemplateLocalInfo, errors, infos, normalImports, downloadPaths, transcodePaths, transcodeRequests, uploadPaths, logs, diagnosticLogs, submissions, statusCalls, appliedResults, sourceTaskIds,
     get pickCount() { return pickCount; }, get uploadCount() { return uploadCount; } };
 }
 
@@ -328,6 +340,12 @@ test('file hash and current project XML produce a video-submit payload without v
   assert.equal(bindings.appliedResults[0][3], '/project/666');
   assert.deepEqual(bindings.sourceTaskIds, ['video-task']);
   assert.deepEqual(bindings.logs, [[completedResult]]);
+  assert.deepEqual(
+    bindings.diagnosticLogs.map((entry) => entry.event),
+    ['task-submitted', 'status-response'],
+  );
+  assert.equal(bindings.diagnosticLogs[1].details.status, 'completed');
+  assert.equal(bindings.diagnosticLogs[1].details.taskId, 'video-task');
   assert.equal(bindings.activeTemplateLocalInfo.value.xmlContent, before);
 });
 
