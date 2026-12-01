@@ -2442,6 +2442,51 @@ fn ensure_aicut_dirs() -> Result<(PathBuf, PathBuf), String> {
     Ok((template_dir, project_dir))
 }
 
+fn distinct_asset_protocol_directory_paths(logical: &Path, resolved: &Path) -> Vec<PathBuf> {
+    let logical: PathBuf = logical.components().collect();
+    let resolved: PathBuf = resolved.components().collect();
+    if logical == resolved {
+        vec![logical]
+    } else {
+        vec![logical, resolved]
+    }
+}
+
+fn asset_protocol_directory_paths(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let resolved = fs::canonicalize(path).map_err(|error| {
+        format!(
+            "failed to resolve asset protocol directory ({}): {error}",
+            path.display()
+        )
+    })?;
+    Ok(distinct_asset_protocol_directory_paths(path, &resolved))
+}
+
+fn allow_aicut_asset_protocol_directories<R: tauri::Runtime>(
+    app: &tauri::App<R>,
+    template_dir: &Path,
+    project_dir: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let scope = app.asset_protocol_scope();
+    let mut allowed = Vec::new();
+
+    for directory in [template_dir, project_dir] {
+        for path in asset_protocol_directory_paths(directory)? {
+            scope.allow_directory(&path, true).map_err(|error| {
+                format!(
+                    "failed to allow asset protocol directory ({}): {error}",
+                    path.display()
+                )
+            })?;
+            if !allowed.contains(&path) {
+                allowed.push(path);
+            }
+        }
+    }
+
+    Ok(allowed)
+}
+
 fn ensure_aicut_logs_dir() -> Result<PathBuf, String> {
     let logs_dir = aicut_root_dir()?.join("logs");
     fs::create_dir_all(&logs_dir).map_err(|error| error.to_string())?;
@@ -8051,8 +8096,9 @@ fn clone_project_workspace(
             .map_err(|error| format!("读取原工程 template.xml 失败: {error}"))?;
         let project_file_xml = fs::read_to_string(&source_project_file_path)
             .map_err(|error| format!("读取原工程 projectFile.xml 失败: {error}"))?;
-        let template_xml = clear_project_generatepaths(&template_xml)?;
-        let project_file_xml = clear_project_generatepaths(&project_file_xml)?;
+        // A project created by "edit again" intentionally keeps the original absolute
+        // media references. Source assets are not duplicated, while generated previews
+        // and downloaded narration audio remain reusable by the cloned project.
         let project_file_xml =
             update_project_root_identity(&project_file_xml, &workspace_id, new_project_name)?;
 
@@ -10623,8 +10669,28 @@ pub fn run() {
 
     builder
         .setup(|app| {
-            if let Err(error) = ensure_aicut_dirs() {
-                eprintln!("[app] failed to ensure aicut dirs: {error}");
+            match ensure_aicut_dirs() {
+                Ok((template_dir, project_dir)) => {
+                    match allow_aicut_asset_protocol_directories(app, &template_dir, &project_dir) {
+                        Ok(paths) => {
+                            for path in paths {
+                                app_log_info(format!(
+                                    "[app] asset protocol directory allowed: {}",
+                                    path.display()
+                                ));
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[app] failed to configure asset protocol dirs: {error}");
+                            app_log_error(format!(
+                                "[app] failed to configure asset protocol dirs: {error}"
+                            ));
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("[app] failed to ensure aicut dirs: {error}");
+                }
             }
             app_log_info("[app] setup start");
             if let Ok(storage) = ensure_custom_storage_dirs() {
@@ -10812,6 +10878,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_logical_and_resolved_asset_protocol_directories() {
+        let logical = Path::new("logical").join("project");
+        let resolved = Path::new("resolved").join("project");
+
+        assert_eq!(
+            distinct_asset_protocol_directory_paths(&logical, &resolved),
+            vec![logical.clone(), resolved]
+        );
+        assert_eq!(
+            distinct_asset_protocol_directory_paths(&logical, &logical),
+            vec![logical]
+        );
+    }
 
     #[test]
     fn inserts_and_replaces_project_output_as_the_first_project_child() {
