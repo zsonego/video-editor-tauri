@@ -4545,15 +4545,31 @@ function restoreProjectVideoOffsets(projectFileXml) {
 function getVideoMetadata(source) {
   return new Promise((resolve) => {
     const video = document.createElement('video');
+    let settled = false;
+    const finish = (metadata) => {
+      if (settled) return;
+      settled = true;
+      video.onloadedmetadata = null;
+      video.onerror = null;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // Metadata has already been captured; cleanup failure must not hang the caller.
+      }
+      resolve(metadata);
+    };
     video.preload = 'metadata';
     video.onloadedmetadata = () => {
-      resolve({
-        durationSeconds: Number.isFinite(video.duration) ? video.duration : 0,
-        duration: formatPlayerTime(video.duration || 0),
+      const durationSeconds = Number.isFinite(video.duration) ? video.duration : 0;
+      finish({
+        durationSeconds,
+        duration: formatPlayerTime(durationSeconds),
       });
     };
     video.onerror = () => {
-      resolve({
+      finish({
         durationSeconds: 0,
         duration: '--',
       });
@@ -5929,31 +5945,49 @@ async function handleInterviewModeChange(mode) {
 }
 
 async function attachInterviewVideoDurations(patch, assertCurrent) {
-  const metadataRequests = new Map();
-  const updates = await Promise.all(
-    patch.updates.map(async (update) => {
-      if (update.voiceOnly) return update;
-      let metadataRequest = metadataRequests.get(update.mediaUrl);
-      if (!metadataRequest) {
-        metadataRequest = resolveInterviewMediaProxySource(update.mediaUrl)
-          .then((source) => getVideoMetadata(source));
-        metadataRequests.set(update.mediaUrl, metadataRequest);
-      }
-      const metadata = await metadataRequest;
+  const durationByMediaUrl = new Map();
+  const updates = [];
+  for (const update of patch.updates) {
+    if (update.voiceOnly) {
+      updates.push(update);
+      continue;
+    }
+    let durationMs = durationByMediaUrl.get(update.mediaUrl);
+    if (!durationMs) {
+      const source = await resolveInterviewMediaProxySource(update.mediaUrl);
       assertCurrent();
-      // XML 的时长单位是整数毫秒。向下取整可确保哪怕最终视频只短了不足
-      // 1 毫秒，也不会被四舍五入成“刚好够长”。
-      const durationMs = Math.floor(
-        (Number(metadata?.durationSeconds) || 0) * 1000,
-      );
-      if (durationMs <= 0) {
-        throw new Error(
-          `采访第 ${update.segmentIndex + 1} 段视频时长读取失败，请重试`,
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        let metadata;
+        try {
+          metadata = await getVideoMetadata(source);
+        } catch {
+          metadata = null;
+        }
+        assertCurrent();
+        // XML 的时长单位是整数毫秒。向下取整可确保哪怕最终视频只短了不足
+        // 1 毫秒，也不会被四舍五入成“刚好够长”。
+        durationMs = Math.floor(
+          (Number(metadata?.durationSeconds) || 0) * 1000,
         );
+        if (durationMs > 0) break;
+        if (attempt === 1) {
+          await appendInterviewDiagnosticLog('media-duration-retry', {
+            mediaAssetId: String(patch?.mediaAssetId || '').trim(),
+            segmentIndex: update.segmentIndex,
+            subSegmentIndex: update.subSegmentIndex,
+            assetId: String(update.assetId || '').trim(),
+          });
+        }
       }
-      return { ...update, durationMs };
-    }),
-  );
+      if (durationMs > 0) durationByMediaUrl.set(update.mediaUrl, durationMs);
+    }
+    if (!durationMs) {
+      throw new Error(
+        `采访第 ${update.segmentIndex + 1} 段视频时长读取失败，请重试`,
+      );
+    }
+    updates.push({ ...update, durationMs });
+  }
   return { ...patch, updates };
 }
 

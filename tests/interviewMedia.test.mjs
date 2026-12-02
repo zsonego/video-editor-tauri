@@ -292,12 +292,62 @@ test('interview track playback uses the one overall track volume and segment pop
   assert.doesNotMatch(source, /interview-segment-volume-row/);
 });
 
+test('video metadata readers release their media element after success and failure', async () => {
+  for (const fails of [false, true]) {
+    const events = [];
+    const video = {
+      duration: 12.345,
+      src: '',
+      pause() { events.push('pause'); },
+      removeAttribute(name) {
+        events.push(`remove-${name}`);
+        if (name === 'src') this.src = '';
+      },
+      load() {
+        if (!this.src) {
+          events.push('load-cleanup');
+          return;
+        }
+        events.push('load-source');
+        queueMicrotask(() => {
+          if (fails) this.onerror?.();
+          else this.onloadedmetadata?.();
+        });
+      },
+    };
+    const readMetadata = runInNewContext(
+      `${functionCode('getVideoMetadata')}\ngetVideoMetadata`,
+      {
+        document: { createElement: () => video },
+        formatPlayerTime: (duration) => `duration:${duration}`,
+      },
+    );
+
+    const metadata = await readMetadata('proxy://video');
+    assert.deepEqual({ ...metadata }, fails
+      ? { durationSeconds: 0, duration: '--' }
+      : { durationSeconds: 12.345, duration: 'duration:12.345' });
+    assert.deepEqual(events, [
+      'load-source',
+      'pause',
+      'remove-src',
+      'load-cleanup',
+    ]);
+    assert.equal(video.onloadedmetadata, null);
+    assert.equal(video.onerror, null);
+  }
+});
+
 function workspace({
   content = xml,
   invoke = async () => filledXml,
   flush = async () => {},
   existingAssetIds,
   videoDurationSeconds = 30,
+  getMetadata = async () => ({
+    durationSeconds: videoDurationSeconds,
+    duration: '00:30',
+  }),
 } = {}) {
   const state = reactive({ 'test-0-普通': { videos: [{ id: 'normal-video', source: 'normal-source' }], imported: false } });
   const ordinary = state['test-0-普通'].videos[0];
@@ -364,10 +414,7 @@ function workspace({
     formatMaterialDurationRange: () => '--',
     findTemplateAreaDurationSeconds: () => 15.2,
     getTemplateExplicitOffsetSeconds: () => null,
-    getVideoMetadata: async () => ({
-      durationSeconds: videoDurationSeconds,
-      duration: '00:30',
-    }),
+    getVideoMetadata: getMetadata,
     resolveInterviewMediaProxySource: async (value) => `proxy:${value}`,
     refreshInvalidDurationVideoState() {},
     VIDEO_SOURCE_EXTENSION_PATTERN: /\.(mp4|mov|m4v|avi|mxf|mts|m2ts|ts|webm|mkv)$/i,
@@ -449,6 +496,86 @@ test('interview result sends strict final media duration and refreshes projectFi
   );
   assert.deepEqual(Array.from(videoUpdates, (update) => update.durationMs), [1999, 1999]);
   assert.equal(h.activeProjectFileXmlContent.value, updatedProjectFile);
+});
+
+test('interview video durations are read strictly in sequence', async () => {
+  let activeReaders = 0;
+  let maximumActiveReaders = 0;
+  const sources = [];
+  const h = workspace({
+    getMetadata: async (sourceValue) => {
+      sources.push(sourceValue);
+      activeReaders += 1;
+      maximumActiveReaders = Math.max(maximumActiveReaders, activeReaders);
+      await new Promise((resolve) => setImmediate(resolve));
+      activeReaders -= 1;
+      return { durationSeconds: 2, duration: '00:02' };
+    },
+  });
+
+  await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
+  assert.equal(maximumActiveReaders, 1);
+  assert.deepEqual(sources, [
+    `proxy:${response.data.segments[0].sub_segments[1].media_url}`,
+    `proxy:${response.data.segments[1].sub_segments[0].media_url}`,
+    `proxy:${response.data.segments[0].sub_segments[1].media_url}`,
+    `proxy:${response.data.segments[1].sub_segments[0].media_url}`,
+  ]);
+  assert.equal(h.writes.length, 1);
+});
+
+test('an interview duration read retries once and then continues the sequence', async () => {
+  const attempts = new Map();
+  const sources = [];
+  const h = workspace({
+    getMetadata: async (sourceValue) => {
+      sources.push(sourceValue);
+      const attempt = (attempts.get(sourceValue) || 0) + 1;
+      attempts.set(sourceValue, attempt);
+      const firstSource = `proxy:${response.data.segments[0].sub_segments[1].media_url}`;
+      return {
+        durationSeconds: sourceValue === firstSource && attempt === 1 ? 0 : 2.5,
+        duration: sourceValue === firstSource && attempt === 1 ? '--' : '00:02',
+      };
+    },
+  });
+
+  await h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {});
+  const firstSource = `proxy:${response.data.segments[0].sub_segments[1].media_url}`;
+  const secondSource = `proxy:${response.data.segments[1].sub_segments[0].media_url}`;
+  assert.deepEqual(sources.slice(0, 3), [firstSource, firstSource, secondSource]);
+  // The page refresh reads both completed videos once more after the atomic XML write.
+  assert.equal(attempts.get(firstSource), 3);
+  assert.equal(attempts.get(secondSource), 2);
+  assert.equal(h.writes.length, 1);
+  assert.deepEqual(
+    Array.from(
+      h.writes[0].args.patch.updates.filter((update) => !update.voiceOnly),
+      (update) => update.durationMs,
+    ),
+    [2500, 2500],
+  );
+});
+
+test('a second duration failure aborts the whole interview result before XML writes', async () => {
+  const attempts = new Map();
+  const failedSource = `proxy:${response.data.segments[1].sub_segments[0].media_url}`;
+  const h = workspace({
+    getMetadata: async (sourceValue) => {
+      attempts.set(sourceValue, (attempts.get(sourceValue) || 0) + 1);
+      return sourceValue === failedSource
+        ? { durationSeconds: 0, duration: '--' }
+        : { durationSeconds: 2, duration: '00:02' };
+    },
+  });
+
+  await assert.rejects(
+    h.applyInterviewVideoResult(response, 'same', xml, '/project/666', () => {}),
+    /采访第 2 段视频时长读取失败，请重试/,
+  );
+  assert.equal(attempts.get(failedSource), 2);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.activeTemplateLocalInfo.value.xmlContent, xml);
 });
 
 test('template placeholder interview videos are visible before one-click import and all switch after completion', async () => {
