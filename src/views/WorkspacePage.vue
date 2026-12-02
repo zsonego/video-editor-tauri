@@ -106,6 +106,7 @@ import {
   isTemplatePlaceholderVideoPath,
 } from '../utils/interviewMedia';
 import {
+  buildNarrationTimelineFromRecording,
   createProjectAudioWriter,
   getNarrationExpectedTimeMs,
   normalizeAudioVolume,
@@ -1492,12 +1493,15 @@ const timelineSelectionStyle = computed(() => {
     transform: 'translateY(-50%)',
   };
 });
-// Ordinary narration comes from scene-plan; special interviews use every timed subSegment.
-const narrationTimelineClips = computed(() =>
-  hasSpecialMediaAsset(activeTemplateLocalInfo.value?.xmlContent)
-    ? getInterviewTimelineClips(activeTemplateLocalInfo.value?.xmlContent)
-    : narrationScenePlan.value?.clips || [],
-);
+// Prefer the live scene-plan. After reopening, restore persisted narration audio
+// from XML because the in-memory plan no longer exists.
+const narrationTimelineClips = computed(() => {
+  if (hasSpecialMediaAsset(activeTemplateLocalInfo.value?.xmlContent)) {
+    return getInterviewTimelineClips(activeTemplateLocalInfo.value?.xmlContent);
+  }
+  if (narrationScenePlan.value) return narrationScenePlan.value.clips || [];
+  return buildNarrationTimelineFromRecording(projectAudioTracks.value.recording);
+});
 const interviewSegmentGroups = computed(() => {
   const groups = new Map();
   for (const clip of narrationTimelineClips.value) {

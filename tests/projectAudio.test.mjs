@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
+  buildNarrationTimelineFromRecording,
   createProjectAudioWriter,
   getNarrationExpectedTimeMs,
   mergeProjectAudioPatches,
@@ -28,6 +29,57 @@ test('parses real xmeml wrapper, one background and millisecond narration with v
   assert.equal(tracks.background.volume, 0);
   assert.equal(tracks.recording.volume, 75);
   assert.deepEqual(tracks.recording.clips, [{ xmlIndex: 0, startTimeMs: 79520, endTimeMs: 99680, volume: 25, filepath: 'https://example.test/b.mp3?a=1&b=2', optionId: 'b' }]);
+});
+
+test('rebuilds persisted narration timeline clips and ignores empty placeholders', () => {
+  const clips = buildNarrationTimelineFromRecording({ clips: [
+    {
+      xmlIndex: 0,
+      narration: '第一段旁白',
+      startTimeMs: 1000,
+      endTimeMs: 3000,
+      volume: 35,
+      filepath: '/project/media/voice-1.mp3',
+      optionId: 'option-a',
+    },
+    {
+      xmlIndex: 1,
+      startTimeMs: 4000,
+      endTimeMs: 6000,
+      volume: 80,
+      filepath: '',
+    },
+    {
+      xmlIndex: 2,
+      startTimeMs: 7000,
+      endTimeMs: 9000,
+      volume: 0,
+      filepath: '/project/media/voice-3.wav',
+    },
+  ] });
+
+  assert.equal(clips.length, 2);
+  assert.deepEqual(clips[0], {
+    id: 'narration-clip-0',
+    name: '第一段旁白',
+    startTimeMs: 1000,
+    endTimeMs: 3000,
+    volume: 35,
+    filepath: '/project/media/voice-1.mp3',
+    xmlIndex: 0,
+    selectable: false,
+    selectedOptionId: 'option-a',
+    options: [{
+      id: 'option-a',
+      label: '第一段旁白',
+      audioText: '第一段旁白',
+      audioUrl: '/project/media/voice-1.mp3',
+    }],
+  });
+  assert.equal(clips[1].id, 'narration-clip-2');
+  assert.equal(clips[1].name, '旁白 3');
+  assert.equal(clips[1].volume, 0);
+  assert.equal(clips[1].selectedOptionId, 'narration-clip-2-saved');
 });
 
 test('no audio-bg means no background; unrelated and commented tracks are ignored', () => {

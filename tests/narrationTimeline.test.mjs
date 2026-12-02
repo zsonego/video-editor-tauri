@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { computed, ref } from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
 
-test('narration timeline stays empty until the API plan arrives, even with XML recording clips', () => {
+test('narration timeline restores persisted XML audio until the API plan arrives', () => {
   // Evaluate the actual component binding, without mounting the Tauri workspace or
   // duplicating its data-source logic in the test.
   const source = readFileSync(new URL('../src/views/WorkspacePage.vue', import.meta.url), 'utf8');
@@ -24,16 +24,18 @@ test('narration timeline stays empty until the API plan arrives, even with XML r
   const timeline = runInNewContext(
     descriptor.scriptSetup.content.slice(declaration.init.start, declaration.init.end),
     { computed, narrationScenePlan, projectAudioTracks, activeTemplateLocalInfo: ref(null),
-      hasSpecialMediaAsset: () => false, getAudioFileName: (path) => path },
+      hasSpecialMediaAsset: () => false, getInterviewTimelineClips: () => [],
+      buildNarrationTimelineFromRecording: (recording) => recording?.clips?.filter((clip) => clip.filepath) || [] },
   );
 
-  assert.equal(timeline.value.length, 0);
+  assert.equal(timeline.value.length, 2);
+  assert.equal(timeline.value[0].filepath, 'voice1.mp3');
   narrationScenePlan.value = { type: 1, clips: [{ id: 'api-clip', startTimeMs: 5000, endTimeMs: 8000 }] };
   assert.equal(timeline.value.length, 1);
   assert.equal(timeline.value[0].id, 'api-clip');
   narrationScenePlan.value = { type: 1, clips: [] };
   assert.equal(timeline.value.length, 0);
-  narrationScenePlan.value = null; // Reset/switch project: never fall back to XML.
-  assert.equal(timeline.value.length, 0);
+  narrationScenePlan.value = null;
+  assert.equal(timeline.value.length, 2);
   assert.equal(projectAudioTracks.value.recording.clips.length, 2);
 });

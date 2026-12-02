@@ -41,6 +41,40 @@ export function parseProjectAudioTracks(xmlContent, Parser = globalThis.DOMParse
   };
 }
 
+// Re-opening a project does not retain the in-memory narration scene plan.
+// Rebuild fixed, playable timeline clips from the audio already persisted in XML.
+// Empty recording placeholders are intentionally ignored.
+export function buildNarrationTimelineFromRecording(recording) {
+  return (recording?.clips || []).flatMap((clip, index) => {
+    const filepath = String(clip?.filepath || '').trim();
+    if (!filepath) return [];
+
+    const xmlIndex = Number.isInteger(clip?.xmlIndex) ? clip.xmlIndex : index;
+    const id = `narration-clip-${xmlIndex}`;
+    const narration = String(clip?.narration || '').trim();
+    const optionId = String(clip?.optionId || '').trim() || `${id}-saved`;
+    const label = narration || `旁白 ${xmlIndex + 1}`;
+
+    return [{
+      id,
+      name: label,
+      startTimeMs: clip.startTimeMs,
+      endTimeMs: clip.endTimeMs,
+      volume: normalizeAudioVolume(clip.volume),
+      filepath,
+      xmlIndex,
+      selectable: false,
+      selectedOptionId: optionId,
+      options: [{
+        id: optionId,
+        label,
+        audioText: narration,
+        audioUrl: filepath,
+      }],
+    }];
+  });
+}
+
 // Sum clip lengths, not the video duration or the span between the first and last clip.
 // Gaps are excluded; overlapping clips are each counted as defined in the template.
 export function getNarrationExpectedTimeMs(xmlContent, Parser = globalThis.DOMParser) {
